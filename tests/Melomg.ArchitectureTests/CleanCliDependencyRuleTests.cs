@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Reflection;
+using System.Reflection.Emit;
 using Melomg.Application;
 using Melomg.Cli.Commands;
 using Melomg.Domain.Common;
@@ -10,6 +12,24 @@ namespace Melomg.ArchitectureTests;
 
 public sealed class CleanCliDependencyRuleTests
 {
+    private static readonly OpCode[] SingleByteOpCodes = new OpCode[256];
+    private static readonly OpCode[] TwoByteOpCodes = new OpCode[256];
+
+    static CleanCliDependencyRuleTests()
+    {
+        foreach (var field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            if (field.GetValue(null) is not OpCode opCode)
+                continue;
+
+            ushort value = (ushort)opCode.Value;
+            if (value < 0x100)
+                SingleByteOpCodes[value] = opCode;
+            else if ((value >> 8) == 0xFE)
+                TwoByteOpCodes[value & 0xFF] = opCode;
+        }
+    }
+
     [Fact]
     public void Domain_DependsOnNoOtherLayerOrThirdPartyPackages()
     {
@@ -51,8 +71,7 @@ public sealed class CleanCliDependencyRuleTests
     {
         var cliAssembly = typeof(IngestCliCommand).Assembly;
         var commandTypes = cliAssembly.GetTypes()
-            .Where(t => string.Equals(t.Namespace, "Melomg.Cli.Commands", StringComparison.Ordinal) ||
-                        (t.DeclaringType?.Namespace == "Melomg.Cli.Commands"))
+            .Where(IsInCliCommandsNamespace)
             .ToList();
 
         Assert.NotEmpty(commandTypes);
@@ -74,11 +93,19 @@ public sealed class CleanCliDependencyRuleTests
                     $"CLI Command '{type.FullName}' holds forbidden field '{field.FieldType.FullName}'.");
             }
 
+            foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))
+            {
+                Assert.False(IsForbiddenInfraType(prop.PropertyType),
+                    $"CLI Command '{type.FullName}' exposes forbidden property '{prop.PropertyType.FullName}'.");
+            }
+
             foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
                 Assert.False(IsForbiddenInfraType(method.ReturnType),
                     $"CLI Command '{type.FullName}.{method.Name}' returns forbidden type.");
             }
+
+            AssertTypeHasNoConsoleCalls(type);
         }
     }
 
@@ -91,11 +118,13 @@ public sealed class CleanCliDependencyRuleTests
                         (t.Namespace?.StartsWith("Melomg.Domain.Documents", StringComparison.Ordinal) == true ||
                          t.Namespace?.StartsWith("Melomg.Domain.Models", StringComparison.Ordinal) == true))
             .Where(t => !t.IsNested && !typeof(Delegate).IsAssignableFrom(t))
-            .Where(t => !typeof(IEquatable<>).IsAssignableFrom(t)) // exclude records (BoundingBox, PdfPageInfo)
-            .Where(t => t.Name is "PdfDocument" or "DocumentFigure" or "OnnxModelProfile")
+            .Where(t => !t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEquatable<>)))
             .ToList();
 
-        Assert.Equal(3, entityTypes.Count);
+        Assert.True(entityTypes.Count >= 3, $"Expected at least 3 domain entity classes, found {entityTypes.Count}.");
+        Assert.Contains(entityTypes, t => t.Name == "PdfDocument");
+        Assert.Contains(entityTypes, t => t.Name == "DocumentFigure");
+        Assert.Contains(entityTypes, t => t.Name == "OnnxModelProfile");
 
         foreach (var entity in entityTypes)
         {
@@ -113,6 +142,16 @@ public sealed class CleanCliDependencyRuleTests
         }
     }
 
+    private static bool IsInCliCommandsNamespace(Type type)
+    {
+        for (Type? current = type; current is not null; current = current.DeclaringType)
+        {
+            if (string.Equals(current.Namespace, "Melomg.Cli.Commands", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     private static bool IsForbiddenInfraType(Type type) =>
         type.Assembly == typeof(MelomgStorageOptions).Assembly ||
         type.FullName?.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) == true ||
@@ -123,11 +162,142 @@ public sealed class CleanCliDependencyRuleTests
     {
         foreach (var type in assembly.GetTypes())
         {
-            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))
-                Assert.NotEqual(typeof(Console), field.FieldType);
+            AssertTypeHasNoConsoleCalls(type);
+        }
+    }
 
-            foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))
-                Assert.NotEqual(typeof(Console), prop.PropertyType);
+    private static void AssertTypeHasNoConsoleCalls(Type type)
+    {
+        const BindingFlags AllMembers =
+            BindingFlags.Public | BindingFlags.NonPublic |
+            BindingFlags.Instance | BindingFlags.Static |
+            BindingFlags.DeclaredOnly;
+
+        foreach (var field in type.GetFields(AllMembers))
+        {
+            Assert.False(field.FieldType == typeof(Console),
+                $"Type '{type.FullName}' holds forbidden System.Console field '{field.Name}'.");
+        }
+
+        foreach (var prop in type.GetProperties(AllMembers))
+        {
+            Assert.False(prop.PropertyType == typeof(Console),
+                $"Type '{type.FullName}' exposes forbidden System.Console property '{prop.Name}'.");
+        }
+
+        foreach (var ctor in type.GetConstructors(AllMembers))
+        {
+            AssertMethodHasNoConsoleCalls(type, ctor);
+        }
+
+        foreach (var method in type.GetMethods(AllMembers))
+        {
+            AssertMethodHasNoConsoleCalls(type, method);
+        }
+    }
+
+    private static void AssertMethodHasNoConsoleCalls(Type declaringType, MethodBase method)
+    {
+        MethodBody? body;
+        try
+        {
+            body = method.GetMethodBody();
+        }
+        catch
+        {
+            return;
+        }
+
+        byte[]? il = body?.GetILAsByteArray();
+        if (il is null || il.Length == 0)
+            return;
+
+        Module module = declaringType.Module;
+        Type[]? genericTypeArgs = declaringType.IsGenericType ? declaringType.GetGenericArguments() : null;
+        Type[]? genericMethodArgs = method is MethodInfo { IsGenericMethod: true } mi ? mi.GetGenericArguments() : null;
+
+        int offset = 0;
+        while (offset < il.Length)
+        {
+            OpCode opCode;
+            byte code = il[offset++];
+            if (code == 0xFE)
+            {
+                if (offset >= il.Length)
+                    break;
+                opCode = TwoByteOpCodes[il[offset++]];
+            }
+            else
+            {
+                opCode = SingleByteOpCodes[code];
+            }
+
+            switch (opCode.OperandType)
+            {
+                case OperandType.InlineNone:
+                    break;
+
+                case OperandType.ShortInlineBrTarget:
+                case OperandType.ShortInlineI:
+                case OperandType.ShortInlineVar:
+                    offset += 1;
+                    break;
+
+                case OperandType.InlineVar:
+                    offset += 2;
+                    break;
+
+                case OperandType.InlineI:
+                case OperandType.ShortInlineR:
+                case OperandType.InlineBrTarget:
+                case OperandType.InlineSig:
+                case OperandType.InlineString:
+                    offset += 4;
+                    break;
+
+                case OperandType.InlineMethod:
+                case OperandType.InlineField:
+                case OperandType.InlineTok:
+                case OperandType.InlineType:
+                {
+                    if (offset + 4 > il.Length)
+                        return;
+
+                    int metadataToken = BinaryPrimitives.ReadInt32LittleEndian(il.AsSpan(offset, 4));
+                    offset += 4;
+
+                    MemberInfo? member = null;
+                    try
+                    {
+                        member = module.ResolveMember(metadataToken, genericTypeArgs, genericMethodArgs);
+                    }
+                    catch
+                    {
+                        // Ignore unresolvable generic specs or non-member tokens
+                    }
+
+                    if (member == typeof(Console) || member?.DeclaringType == typeof(Console))
+                    {
+                        Assert.Fail(
+                            $"Type '{declaringType.FullName}' method '{method.Name}' directly references forbidden System.Console member '{member?.Name ?? "Console"}'.");
+                    }
+                    break;
+                }
+
+                case OperandType.InlineI8:
+                case OperandType.InlineR:
+                    offset += 8;
+                    break;
+
+                case OperandType.InlineSwitch:
+                {
+                    if (offset + 4 > il.Length)
+                        return;
+                    uint count = BinaryPrimitives.ReadUInt32LittleEndian(il.AsSpan(offset, 4));
+                    offset += 4 + checked((int)count * 4);
+                    break;
+                }
+            }
         }
     }
 

@@ -1137,4 +1137,154 @@ public sealed class OnnxAndPdfIngestionTests
         {
         }
     }
+
+    [Fact]
+    public async Task HybridPdfEngine_DisposesRenderSession_WhenCancelledOrInvalidPageBeforeRenderLoop()
+    {
+        var tempRoot = CreateTempDirectory();
+        try
+        {
+            var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
+            var onnx = new OnnxProtobufEngine(opts);
+            var profile = await onnx.GetBuiltInDefaultProfileAsync();
+
+            // 1. Cancellation after OpenSessionAsync (during runtimeManager.GetStatusAsync / scene parse) must dispose renderSession
+            string validPdfPath = Path.Combine(tempRoot, "valid.pdf");
+            await File.WriteAllBytesAsync(validPdfPath, BuildTablesBoxesAndFiguresPdfBytes());
+
+            using var cts = new CancellationTokenSource();
+            var cancelSession = new SpyRenderSession(pageCount: 1);
+            var cancelRenderer = new SpyPdfPageRenderer(cancelSession);
+            var cancellingRuntime = new CancellingRuntimeManager(cts);
+            var engine1 = new HybridOnnxPdfIngestionEngine(onnx, cancelRenderer, runtimeManager: cancellingRuntime);
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                engine1.AnalyzePdfAsync(validPdfPath, profile, cancellationToken: cts.Token));
+            Assert.Equal(1, cancelSession.DisposeCount);
+
+            // 2. Invalid page content stream before render loop must still dispose renderSession
+            string brokenPagePdfPath = Path.Combine(tempRoot, "oversized_page_stream.pdf");
+            await File.WriteAllBytesAsync(brokenPagePdfPath, BuildPdfWithOversizedContentStreamBytes());
+
+            var brokenSession = new SpyRenderSession(pageCount: 1);
+            var brokenRenderer = new SpyPdfPageRenderer(brokenSession);
+            var engine2 = new HybridOnnxPdfIngestionEngine(onnx, brokenRenderer);
+
+            var brokenRes = await engine2.AnalyzePdfAsync(brokenPagePdfPath, profile);
+            Assert.False(brokenRes.IsSuccess);
+            Assert.Equal("Pdf.InvalidFormat", brokenRes.Error!.Code);
+            Assert.Equal(1, brokenSession.DisposeCount);
+        }
+        finally
+        {
+            TryDelete(tempRoot);
+        }
+    }
+
+    private static byte[] BuildPdfWithOversizedContentStreamBytes()
+    {
+        // Valid Catalog -> Pages -> Page structure, so OpenSessionAsync succeeds;
+        // ParseSinglePageScene then fails before the render loop when /Contents exceeds 64 MB decompressed.
+        byte[] compressedBoom;
+        using (var ms = new MemoryStream())
+        {
+            using (var z = new ZLibStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+            {
+                var chunk = new byte[1024 * 1024];
+                for (int i = 0; i < 65; i++)
+                    z.Write(chunk, 0, chunk.Length);
+            }
+            compressedBoom = ms.ToArray();
+        }
+
+        using var pdf = new MemoryStream();
+        void W(string s) { var b = Encoding.Latin1.GetBytes(s); pdf.Write(b, 0, b.Length); }
+        W("%PDF-1.4\n");
+        var offs = new List<long>();
+        void Obj(int id) { offs.Add(pdf.Position); W($"{id} 0 obj\n"); }
+        Obj(1); W("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        Obj(2); W("<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>\nendobj\n");
+        Obj(3); W("<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n");
+        Obj(4); W($"<< /Filter /FlateDecode /Length {compressedBoom.Length} >>\nstream\n");
+        pdf.Write(compressedBoom, 0, compressedBoom.Length);
+        W("\nendstream\nendobj\n");
+        long xref = pdf.Position;
+        W($"xref\n0 {offs.Count + 1}\n0000000000 65535 f \n");
+        foreach (var off in offs) W($"{off:D10} 00000 n \n");
+        W($"trailer\n<< /Size {offs.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        return pdf.ToArray();
+    }
+
+    private sealed class SpyPdfPageRenderer(SpyRenderSession session) : IPdfPageRenderer
+    {
+        public Task<Melomg.Domain.Common.Result<IPdfRenderSession>> OpenSessionAsync(
+            string pdfPath,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Melomg.Domain.Common.Result<IPdfRenderSession>.Success(session));
+    }
+
+    private sealed class SpyRenderSession(int pageCount) : IPdfRenderSession
+    {
+        public int PageCount => pageCount;
+        public string RenderEngine => "windows-pdf";
+        public int DisposeCount { get; private set; }
+
+        public Task<Melomg.Domain.Common.Result<RenderedRgbBitmap>> RenderPageAsync(
+            int pageNumber,
+            int dpi,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("RenderPageAsync should not be reached in pre-loop failure test.");
+
+        public Task<Melomg.Domain.Common.Result<RenderedRgbBitmap>> RenderRegionAsync(
+            int pageNumber,
+            PdfPageInfo pageInfo,
+            BoundingBox regionPts,
+            int dpi,
+            int paddingPx,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeCount++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CancellingRuntimeManager(CancellationTokenSource cts) : IOnnxRuntimeManager
+    {
+        public Task<OnnxRuntimeStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+        {
+            cts.Cancel();
+            return Task.FromResult(new OnnxRuntimeStatus(
+                IsInstalled: false,
+                InstalledProvider: "cpu",
+                ActiveInferenceEngine: "managed-fallback",
+                InstalledVersion: null,
+                RuntimeDirectory: string.Empty,
+                ActiveModelName: null,
+                ActiveModelPath: null,
+                PretrainedModelInstalled: false,
+                PretrainedModelPath: string.Empty,
+                TotalInstalledBytes: 0,
+                Files: []));
+        }
+
+        public Task<Melomg.Domain.Common.Result<OnnxRuntimeStatus>> InstallAsync(
+            OnnxRuntimeInstallRequest request,
+            Action<string>? onProgress = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Melomg.Domain.Common.Result<OnnxRuntimeUninstallResult>> UninstallAsync(
+            bool keepModel = false,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OnnxRuntimeStatus> EnsureReadyForInferenceAsync(
+            bool allowAutoInstall,
+            Action<string>? onProgress = null,
+            CancellationToken cancellationToken = default) =>
+            GetStatusAsync(cancellationToken);
+    }
 }

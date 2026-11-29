@@ -117,6 +117,16 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                 string.Equals(cached.FullPath, fullPath, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(cached.Sha256, sha256, StringComparison.Ordinal))
             {
+                if (cached.FileLength != fileLength || cached.LastWriteTimeUtcTicks != lastWriteTicks)
+                {
+                    cached = cached with
+                    {
+                        FileLength = fileLength,
+                        LastWriteTimeUtcTicks = lastWriteTicks,
+                        PdfBytes = pdfBytes
+                    };
+                    _sceneCache = cached;
+                }
                 return cached;
             }
         }
@@ -177,10 +187,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         if (!File.Exists(fullPath))
             return DocumentErrors.PdfFileNotFound(fullPath);
 
-        byte[] pdfBytes = await File.ReadAllBytesAsync(fullPath, cancellationToken);
-        if (!HasPdfSignature(pdfBytes))
-            return DocumentErrors.InvalidPdfFormat(fullPath, "Missing '%PDF-' magic header.");
-
         double effectiveConfidence = confidenceOverride ?? modelProfile.ConfidenceThreshold;
         if (double.IsNaN(effectiveConfidence) || effectiveConfidence < 0.05 || effectiveConfidence > 0.99)
             return DocumentErrors.InvalidConfidenceThreshold(effectiveConfidence);
@@ -191,65 +197,67 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             return modelInspection.Error!;
 
         var modelMeta = modelInspection.Value;
-        var cachedResult = await GetOrBuildCachedDocumentAsync(fullPath, pdfBytes, cancellationToken);
+        var cachedResult = await GetOrBuildCachedDocumentAsync(fullPath, preloadedBytes: null, cancellationToken);
         if (!cachedResult.IsSuccess)
             return cachedResult.Error!;
 
         var cachedDoc = cachedResult.Value;
+        byte[] pdfBytes = cachedDoc.PdfBytes;
         var docIndex = cachedDoc.Index;
         var sceneMap = cachedDoc.Scenes;
         string sha256 = cachedDoc.Sha256;
         var allCandidates = new List<DetectedFigureCandidate>();
         var pageInfos = new List<PdfPageInfo>(docIndex.OrderedPageIds.Count);
+        string actualInferenceEngine = "managed-fallback";
+        string[] scannedPrefixes = [];
 
         IPdfRenderSession? renderSession = null;
-        var sessionRes = await pageRenderer.OpenSessionAsync(fullPath, cancellationToken);
-        if (sessionRes.IsSuccess && sessionRes.Value.RenderEngine == "windows-pdf")
-            renderSession = sessionRes.Value;
-        else if (sessionRes.IsSuccess)
-            await sessionRes.Value.DisposeAsync();
-
-        var runtimeStatus = runtimeManager is not null
-            ? await runtimeManager.GetStatusAsync(cancellationToken)
-            : null;
-        bool useNativeOnnx = sessionHost is not null &&
-            runtimeStatus is { IsInstalled: true } &&
-            !modelProfile.IsBuiltIn &&
-            File.Exists(modelMeta.ModelPath) &&
-            renderSession is not null;
-        string actualInferenceEngine = "managed-fallback";
-
-        var scenes = new List<ParsedPageScene>(docIndex.OrderedPageIds.Count);
-        var scannedPrefixCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < docIndex.OrderedPageIds.Count; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            int pageNum = i + 1;
-            if (!sceneMap.TryGetValue(pageNum, out var scene) || scene is null)
-            {
-                var sceneResult = ParseSinglePageScene(pdfBytes, docIndex, docIndex.OrderedPageIds[i], pageNum, fullPath);
-                if (!sceneResult.IsSuccess) return sceneResult.Error!;
-                scene = sceneResult.Value;
-                sceneMap[pageNum] = scene;
-            }
-
-            scenes.Add(scene);
-            foreach (var span in MergeTextSpansOnSameLine(scene.TextSpans, maxGapPts: 14.0))
-            {
-                if (FigureNumberNormalizer.TryParseFigureCaption(span.Text, out var parsedCap))
-                    scannedPrefixCounts[parsedCap.Prefix] = scannedPrefixCounts.GetValueOrDefault(parsedCap.Prefix) + 1;
-            }
-        }
-
-        var scannedPrefixes = scannedPrefixCounts
-            .OrderByDescending(kv => kv.Value)
-            .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(kv => kv.Key)
-            .ToArray();
-        string? dominantPrefix = scannedPrefixes.Length > 0 ? scannedPrefixes[0] : null;
-
         try
         {
+            var sessionRes = await pageRenderer.OpenSessionAsync(fullPath, cancellationToken);
+            if (sessionRes.IsSuccess && sessionRes.Value.RenderEngine == "windows-pdf")
+                renderSession = sessionRes.Value;
+            else if (sessionRes.IsSuccess)
+                await sessionRes.Value.DisposeAsync();
+
+            var runtimeStatus = runtimeManager is not null
+                ? await runtimeManager.GetStatusAsync(cancellationToken)
+                : null;
+            bool useNativeOnnx = sessionHost is not null &&
+                runtimeStatus is { IsInstalled: true } &&
+                !modelProfile.IsBuiltIn &&
+                File.Exists(modelMeta.ModelPath) &&
+                renderSession is not null;
+
+            var scenes = new List<ParsedPageScene>(docIndex.OrderedPageIds.Count);
+            var scannedPrefixCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < docIndex.OrderedPageIds.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int pageNum = i + 1;
+                if (!sceneMap.TryGetValue(pageNum, out var scene) || scene is null)
+                {
+                    var sceneResult = ParseSinglePageScene(pdfBytes, docIndex, docIndex.OrderedPageIds[i], pageNum, fullPath);
+                    if (!sceneResult.IsSuccess) return sceneResult.Error!;
+                    scene = sceneResult.Value;
+                    sceneMap[pageNum] = scene;
+                }
+
+                scenes.Add(scene);
+                foreach (var span in MergeTextSpansOnSameLine(scene.TextSpans, maxGapPts: 14.0))
+                {
+                    if (FigureNumberNormalizer.TryParseFigureCaption(span.Text, out var parsedCap))
+                        scannedPrefixCounts[parsedCap.Prefix] = scannedPrefixCounts.GetValueOrDefault(parsedCap.Prefix) + 1;
+                }
+            }
+
+            scannedPrefixes = scannedPrefixCounts
+                .OrderByDescending(kv => kv.Value)
+                .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => kv.Key)
+                .ToArray();
+            string? dominantPrefix = scannedPrefixes.Length > 0 ? scannedPrefixes[0] : null;
+
             for (int i = 0; i < scenes.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
