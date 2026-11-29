@@ -30,6 +30,6 @@ Legacy DB rows with removed categories (`table`, `formula`) are skipped cleanly 
 - **Cross-Process Monotonic IDs**: `MonotonicTimestampIdGenerator` coordinates `.melomg_id_clock` access via a per-clock Windows named `Mutex` (`Local\MelomgIdClock_<sha256>`) with bounded exclusive file-lock retries.
 - **Safe Workspace Cleanup**:
   - `rm` deletes only melomg-owned artifacts (`Doc_*.db`, `-wal`/`-shm`, `.qa_overlays`, generated `page_*` / `fig_*` / `Fig_*` / `manifest.json`) and removes directories only when empty.
-  - QA overlay cleanup (`QaOverlayManifestHelper`) removes only verified `*_overlay.{png,jpg}` files and only deletes empty directories strictly inside the workspace root (never external user directories).
+  - QA overlay cleanup (`FileSystemQaOverlayStore`) removes only verified `*_overlay.{png,jpg}` files and only deletes empty directories strictly inside the workspace root (never external user directories).
   - Standard `ingest` and one-shot `extract --retain-db` clean up uncommitted workspace folders on failure so zero orphaned `Doc_*` directories remain.
 - **Refresh Snapshot Integrity**: `ingest --refresh` updates `Sha256Hash`, `Pages`, and `IngestedAtUtc` alongside refreshed figure detections so subsequent `check` runs validate against the updated PDF.
