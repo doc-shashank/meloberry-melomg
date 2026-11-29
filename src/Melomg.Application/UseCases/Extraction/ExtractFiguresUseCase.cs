@@ -128,7 +128,6 @@ public sealed class ExtractFiguresHandler(
         for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
             targets[i].RecordExtraction(artifacts[i].OutputImagePath);
 
-        if (targets.Count == 1) document.ActivateFigure(targets[0].Id);
         if (command.RetainDatabase && !document.RetainDatabase) document.EnableDatabaseRetention();
 
         await repository.SaveDocumentAsync(document, cancellationToken);
@@ -236,7 +235,6 @@ public sealed class ExtractFiguresHandler(
             {
                 for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
                     targets[i].RecordExtraction(artifacts[i].OutputImagePath);
-                if (targets.Count == 1) document.ActivateFigure(targets[0].Id);
                 await repository.CreateDocumentAsync(document, cancellationToken);
                 persisted = true;
             }
@@ -295,7 +293,6 @@ public sealed class ExtractFiguresHandler(
         for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
             targets[i].RecordExtraction(artifacts[i].OutputImagePath);
 
-        if (targets.Count == 1) document.ActivateFigure(targets[0].Id);
         if (command.RetainDatabase && !document.RetainDatabase) document.EnableDatabaseRetention();
 
         await repository.SaveDocumentAsync(document, cancellationToken);

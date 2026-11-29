@@ -1,5 +1,3 @@
-using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Melomg.Application.Abstractions;
 using Melomg.Domain.Common;
@@ -14,7 +12,6 @@ namespace Melomg.Infrastructure.Onnx;
 public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
 {
     private const string PendingCleanupFileName = ".pending_cleanup";
-    private const long MaxArchiveEntryBytes = 250L * 1024 * 1024;
 
     private readonly MelomgStorageOptions _options;
     private readonly OnnxProtobufEngine _onnxEngine;
@@ -128,8 +125,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 string? expectedRuntimeSha = provider == "directml" ? _options.ExpectedDirectMlRuntimeSha256 : _options.ExpectedCpuRuntimeSha256;
 
                 string ortNupkgPath = Path.Combine(downloadsDir, "ort.nupkg");
-                await DownloadToFileAsync(pkgUrl, ortNupkgPath, _options.AutoInstallConnectTimeout, expectedRuntimeSha, onProgress, "ONNX Runtime", cancellationToken);
-                ExtractMatchingFilesFromZip(
+                await RuntimePackageDownloader.DownloadToFileAsync(_options, pkgUrl, ortNupkgPath, _options.AutoInstallConnectTimeout, expectedRuntimeSha, onProgress, "ONNX Runtime", cancellationToken);
+                RuntimePackageDownloader.ExtractMatchingFilesFromZip(
                     ortNupkgPath,
                     e => { var n = e.FullName.Replace('\\', '/'); return n.Contains("runtimes/win-x64/native/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase); },
                     stagingDir);
@@ -138,8 +135,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 {
                     onProgress?.Invoke($"Downloading Microsoft DirectML v{MelomgStorageOptions.PinnedDirectMlVersion} redistributable...");
                     string dmlNupkgPath = Path.Combine(downloadsDir, "dml.nupkg");
-                    await DownloadToFileAsync(_options.DirectMlRedistPackageUrl, dmlNupkgPath, _options.AutoInstallConnectTimeout, _options.ExpectedDirectMlRedistSha256, onProgress, "DirectML", cancellationToken);
-                    ExtractMatchingFilesFromZip(
+                    await RuntimePackageDownloader.DownloadToFileAsync(_options, _options.DirectMlRedistPackageUrl, dmlNupkgPath, _options.AutoInstallConnectTimeout, _options.ExpectedDirectMlRedistSha256, onProgress, "DirectML", cancellationToken);
+                    RuntimePackageDownloader.ExtractMatchingFilesFromZip(
                         dmlNupkgPath,
                         e => { var n = e.FullName.Replace('\\', '/'); return string.Equals(Path.GetFileName(n), "DirectML.dll", StringComparison.OrdinalIgnoreCase) && (n.Contains("x64-win", StringComparison.OrdinalIgnoreCase) || n.Contains("win-x64", StringComparison.OrdinalIgnoreCase)); },
                         stagingDir);
@@ -156,9 +153,9 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 foreach (var dllPath in Directory.GetFiles(stagingDir, "*.dll").OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
                 {
                     var fi = new FileInfo(dllPath);
-                    if (!HasPeMagic(dllPath))
+                    if (!RuntimePackageDownloader.HasPeMagic(dllPath))
                         return RuntimeErrors.InstallFailed($"Downloaded binary '{fi.Name}' failed PE executable header validation.");
-                    manifestFiles.Add(new OnnxRuntimeManifestFile(fi.Name, fi.Length, ComputeSha256Hex(dllPath)));
+                    manifestFiles.Add(new OnnxRuntimeManifestFile(fi.Name, fi.Length, RuntimePackageDownloader.ComputeSha256Hex(dllPath)));
                 }
 
                 _sessionHost.UnloadAllForUninstall();
@@ -330,7 +327,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 if (!File.Exists(full)) { allDllsPresent = false; continue; }
 
                 long sz = new FileInfo(full).Length;
-                string actualSha = ComputeSha256Hex(full);
+                string actualSha = RuntimePackageDownloader.ComputeSha256Hex(full);
                 if ((mf.SizeBytes > 0 && sz != mf.SizeBytes) ||
                     (!string.IsNullOrWhiteSpace(mf.Sha256) && !string.Equals(actualSha, mf.Sha256, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -372,8 +369,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         try
         {
             onProgress?.Invoke($"Downloading DocLayout-YOLO ONNX model ({Domain.Models.OnnxModelProfile.PretrainedModelName})...");
-            await DownloadToFileAsync(
-                _options.PretrainedModelDownloadUrl, tempPart, TimeSpan.FromSeconds(120),
+            await RuntimePackageDownloader.DownloadToFileAsync(
+                _options, _options.PretrainedModelDownloadUrl, tempPart, TimeSpan.FromSeconds(120),
                 _options.ExpectedPretrainedModelSha256, onProgress, "DocLayout-YOLO model", cancellationToken);
 
             var inspected = await _onnxEngine.InspectAndValidateModelAsync(tempPart, cancellationToken);
@@ -388,95 +385,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         finally { TryDeleteFileSilent(tempPart); }
     }
 
-    private async Task DownloadToFileAsync(
-        string url, string destinationPath, TimeSpan connectTimeout, string? expectedSha256,
-        Action<string>? onProgress, string label, CancellationToken cancellationToken)
-    {
-        using var client = _options.HttpMessageHandlerOverride is not null
-            ? new HttpClient(_options.HttpMessageHandlerOverride, disposeHandler: false)
-            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = connectTimeout });
-
-        client.Timeout = TimeSpan.FromMinutes(5);
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"melomg/{MelomgVersion.Current}");
-
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        long? totalLength = response.Content.Headers.ContentLength;
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-
-        var buffer = new byte[65536];
-        long downloaded = 0;
-        int lastPercentReported = -1, read;
-        await using (var fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
-        {
-            while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
-            {
-                await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                hasher.AppendData(buffer, 0, read);
-                downloaded += read;
-                if (onProgress is not null && totalLength > 0)
-                {
-                    int pct = (int)(downloaded * 100 / totalLength.Value);
-                    if (pct >= lastPercentReported + 25 || pct == 100)
-                    {
-                        lastPercentReported = pct;
-                        onProgress($"  {label}: {pct}% ({downloaded / 1024.0 / 1024.0:F1} MB)");
-                    }
-                }
-            }
-        }
-
-        string actualSha = Convert.ToHexStringLower(hasher.GetHashAndReset());
-        if (string.IsNullOrWhiteSpace(expectedSha256))
-        {
-            if (_options.RequirePinnedSha256)
-                throw new InvalidDataException($"{label} SHA-256 digest is not configured; refusing unverified download.");
-        }
-        else if (!string.Equals(actualSha, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException($"{label} SHA-256 verification failed (got {actualSha}).");
-        }
-    }
-
-    private static void ExtractMatchingFilesFromZip(string zipFilePath, Func<ZipArchiveEntry, bool> predicate, string destDirectory)
-    {
-        using var fs = File.OpenRead(zipFilePath);
-        using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
-        var buf = new byte[65536];
-        foreach (var entry in zip.Entries)
-        {
-            if (entry.Length == 0 || !predicate(entry)) continue;
-            string fileName = Path.GetFileName(entry.FullName);
-            if (string.IsNullOrWhiteSpace(fileName)) continue;
-
-            string destPath = Path.Combine(destDirectory, fileName);
-            using var entryStream = entry.Open();
-            using var outFs = File.Create(destPath);
-            long totalWritten = 0;
-            int read;
-            while ((read = entryStream.Read(buf, 0, buf.Length)) > 0)
-            {
-                totalWritten += read;
-                if (totalWritten > MaxArchiveEntryBytes)
-                    throw new InvalidDataException($"Archive entry '{fileName}' exceeded maximum uncompressed size limit ({MaxArchiveEntryBytes} bytes).");
-                outFs.Write(buf, 0, read);
-            }
-        }
-    }
-
     internal static bool IsPathInsideDirectory(string candidatePath, string rootDirectory) =>
         PathFileHelpers.IsPathInsideDirectory(candidatePath, rootDirectory);
-
-    private static bool HasPeMagic(string filePath)
-    {
-        Span<byte> hdr = stackalloc byte[2];
-        using var fs = File.OpenRead(filePath);
-        return fs.Read(hdr) == 2 && hdr[0] == (byte)'M' && hdr[1] == (byte)'Z';
-    }
-
-    private static string ComputeSha256Hex(string filePath) { using var fs = File.OpenRead(filePath); return Convert.ToHexStringLower(SHA256.HashData(fs)); }
 
     private static bool TryDeleteFileWithLockTracking(string path, List<string> pending)
     {

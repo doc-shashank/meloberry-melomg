@@ -72,7 +72,6 @@ public sealed class AddManualFigureHandler(IDocumentWorkspaceRepository reposito
             DetectionSource.Manual, targetIndex: command.Index, figureNumber: command.FigureNumber);
         if (!addResult.IsSuccess) return addResult.Error!;
 
-        lookup.Document.ActivateFigure(figId);
         await repository.SaveDocumentAsync(lookup.Document, cancellationToken);
 
         var fig = addResult.Value;

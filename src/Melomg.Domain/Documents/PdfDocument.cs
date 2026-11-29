@@ -14,7 +14,7 @@ public sealed class PdfDocument
     private PdfDocument(
         string id, string title, string sourcePdfPath, string storedPdfPath, string sha256Hash,
         string workingDirectory, string modelName, double confidenceThreshold, DateTimeOffset ingestedAtUtc,
-        string? activeFigureId, WorkspaceMode mode, bool retainDatabase,
+        WorkspaceMode mode, bool retainDatabase,
         List<PdfPageInfo> pages, List<DocumentFigure> figures, List<string> scannedVocabPrefixes,
         string sourceCanonicalPath, string sourceSha256, long? sourceFileSizeBytes, DateTimeOffset? sourceLastWriteTimeUtc)
     {
@@ -23,7 +23,7 @@ public sealed class PdfDocument
         SourceFileSizeBytes = sourceFileSizeBytes; SourceLastWriteTimeUtc = sourceLastWriteTimeUtc;
         WorkingDirectory = workingDirectory; ModelName = modelName;
         ConfidenceThreshold = confidenceThreshold; IngestedAtUtc = ingestedAtUtc;
-        ActiveFigureId = activeFigureId; Mode = mode;
+        Mode = mode;
         RetainDatabase = mode == WorkspaceMode.Project || retainDatabase;
         _pages = pages; _figures = figures; _scannedVocabPrefixes = scannedVocabPrefixes;
         Vocabulary = DocumentVocabulary.BuildFrom(_figures, _scannedVocabPrefixes);
@@ -43,7 +43,6 @@ public sealed class PdfDocument
     public string ModelName { get; private set; }
     public double ConfidenceThreshold { get; private set; }
     public DateTimeOffset IngestedAtUtc { get; private set; }
-    public string? ActiveFigureId { get; private set; }
     public WorkspaceMode Mode { get; private set; }
     public bool RetainDatabase { get; private set; }
     public DocumentVocabulary Vocabulary { get; private set; }
@@ -81,7 +80,7 @@ public sealed class PdfDocument
         return new PdfDocument(
             id.Trim(), title.Trim(), trimmedSource, storedPdfPath.Trim(), trimmedSha,
             workingDirectory.Trim(), modelName.Trim(), Math.Round(confidenceThreshold, 4), ingestedAtUtc,
-            null, mode, retainDatabase, pages.OrderBy(p => p.PageNumber).ToList(), [],
+            mode, retainDatabase, pages.OrderBy(p => p.PageNumber).ToList(), [],
             scannedVocabPrefixes?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList() ?? [],
             resolvedCanonical, resolvedSourceSha, sourceFileSizeBytes, sourceLastWriteTimeUtc);
     }
@@ -89,7 +88,7 @@ public sealed class PdfDocument
     public static PdfDocument Rehydrate(
         string id, string title, string sourcePdfPath, string storedPdfPath, string sha256Hash,
         string workingDirectory, string modelName, double confidenceThreshold, DateTimeOffset ingestedAtUtc,
-        string? activeFigureId, IEnumerable<PdfPageInfo> pages, IEnumerable<DocumentFigure> figures,
+        IEnumerable<PdfPageInfo> pages, IEnumerable<DocumentFigure> figures,
         WorkspaceMode mode = WorkspaceMode.Standard, bool retainDatabase = false,
         IEnumerable<string>? scannedVocabPrefixes = null,
         string? sourceCanonicalPath = null, string? sourceSha256 = null,
@@ -105,7 +104,7 @@ public sealed class PdfDocument
 
         var doc = new PdfDocument(
             id, title, sourcePdfPath, storedPdfPath, sha256Hash, workingDirectory, modelName,
-            confidenceThreshold, ingestedAtUtc, activeFigureId, mode, retainDatabase,
+            confidenceThreshold, ingestedAtUtc, mode, retainDatabase,
             pages.OrderBy(p => p.PageNumber).ToList(), figureList,
             scannedVocabPrefixes?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList() ?? [],
             resolvedCanonical, resolvedSourceSha, sourceFileSizeBytes, sourceLastWriteTimeUtc);
@@ -157,7 +156,6 @@ public sealed class PdfDocument
 
         RecalculatePageFigureIndices();
         RefreshVocabulary();
-        ActiveFigureId ??= figure.Id;
         return figure;
     }
 
@@ -206,15 +204,6 @@ public sealed class PdfDocument
         RefreshVocabulary();
         ModelName = modelName.Trim();
         ConfidenceThreshold = Math.Round(confidenceThreshold, 4);
-        ActiveFigureId = _figures.FirstOrDefault()?.Id;
-        return Result.Success();
-    }
-
-    public Result ActivateFigure(string figureId)
-    {
-        var fig = FindFigure(figureId);
-        if (fig is null) return FigureErrors.NotFound(figureId);
-        ActiveFigureId = fig.Id;
         return Result.Success();
     }
 
@@ -233,8 +222,6 @@ public sealed class PdfDocument
 
         RecalculatePageFigureIndices();
         RefreshVocabulary();
-        if (string.Equals(ActiveFigureId, figureId, StringComparison.Ordinal))
-            ActiveFigureId = _figures.FirstOrDefault()?.Id;
         return Result.Success();
     }
 

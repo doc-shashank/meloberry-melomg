@@ -1,8 +1,6 @@
 using System.Globalization;
-using System.Text.Json;
 using Melomg.Application.Abstractions;
 using Melomg.Domain.Documents;
-using Melomg.Infrastructure.Serialization;
 using Microsoft.Data.Sqlite;
 
 namespace Melomg.Infrastructure.Persistence;
@@ -13,29 +11,6 @@ public sealed class SqliteDocumentWorkspaceRepository(
     IQaOverlayStore? qaOverlayStore = null) : IDocumentWorkspaceRepository
 {
     private readonly IQaOverlayStore _qaOverlayStore = qaOverlayStore ?? new FileSystemQaOverlayStore();
-    private static readonly (string Name, string Definition)[] MetaOptionalColumns =
-    [
-        ("WorkspaceMode", "TEXT NOT NULL DEFAULT 'standard'"),
-        ("RetainDatabase", "INTEGER NOT NULL DEFAULT 0"),
-        ("VocabPrimaryPrefix", "TEXT NULL"),
-        ("VocabPrefixesJson", "TEXT NULL"),
-        ("VocabNumberingStyle", "TEXT NOT NULL DEFAULT 'none'"),
-        ("SourceCanonicalPath", "TEXT NULL"),
-        ("SourceSha256", "TEXT NULL"),
-        ("SourceFileSizeBytes", "INTEGER NULL"),
-        ("SourceLastWriteTimeUtc", "TEXT NULL")
-    ];
-
-    private static readonly (string Name, string Definition)[] FigureOptionalColumns =
-    [
-        ("CaptionBboxX", "REAL NULL"),
-        ("CaptionBboxY", "REAL NULL"),
-        ("CaptionBboxW", "REAL NULL"),
-        ("CaptionBboxH", "REAL NULL"),
-        ("VocabPrefix", "TEXT NULL"),
-        ("FigureNumber", "TEXT NULL"),
-        ("NormalizedNumber", "TEXT NULL")
-    ];
 
     public Task CreateDocumentAsync(PdfDocument document, CancellationToken cancellationToken = default) =>
         SaveDocumentAsync(document, cancellationToken);
@@ -46,89 +21,14 @@ public sealed class SqliteDocumentWorkspaceRepository(
         Directory.CreateDirectory(document.WorkingDirectory);
         Directory.CreateDirectory(Path.Combine(document.WorkingDirectory, "figures"));
 
-        await using (var conn = OpenWorkspaceConnection(dbPath))
+        await using (var conn = SqliteWorkspaceMapper.OpenWorkspaceConnection(dbPath))
         {
             await conn.OpenAsync(cancellationToken);
             await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: true);
-            await EnsureWorkspaceSchemaAsync(conn, cancellationToken);
+            await SqliteWorkspaceMapper.EnsureWorkspaceSchemaAsync(conn, cancellationToken);
 
             await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(cancellationToken);
-            await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
-                conn, tx,
-                "DELETE FROM DocumentFigureMasks; DELETE FROM DocumentFigures; DELETE FROM DocumentPages; DELETE FROM DocumentMeta;",
-                cancellationToken);
-
-            await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
-                conn, tx,
-                """
-                INSERT INTO DocumentMeta (
-                    Id, Title, SourcePdfPath, StoredPdfPath, Sha256Hash, ModelName, ConfidenceThreshold,
-                    IngestedAtUtc, ActiveFigureId, WorkspaceMode, RetainDatabase,
-                    VocabPrimaryPrefix, VocabPrefixesJson, VocabNumberingStyle,
-                    SourceCanonicalPath, SourceSha256, SourceFileSizeBytes, SourceLastWriteTimeUtc
-                ) VALUES ($id, $title, $src, $stored, $sha, $model, $conf, $ts, $active, $mode, $retain, $vp, $vps, $vs, $canon, $srcSha, $srcSize, $srcMtime);
-                """,
-                cancellationToken,
-                ("$id", document.Id), ("$title", document.Title), ("$src", document.SourcePdfPath),
-                ("$stored", document.StoredPdfPath), ("$sha", document.Sha256Hash), ("$model", document.ModelName),
-                ("$conf", document.ConfidenceThreshold), ("$ts", document.IngestedAtUtc.ToString("O")),
-                ("$active", document.ActiveFigureId),
-                ("$mode", document.Mode == WorkspaceMode.Project ? "project" : "standard"),
-                ("$retain", document.RetainDatabase ? 1 : 0),
-                ("$vp", document.Vocabulary.PrimaryPrefix),
-                ("$vps", JsonSerializer.Serialize(document.Vocabulary.DetectedPrefixes, ModelSettingsJsonContext.Default.IReadOnlyListString)),
-                ("$vs", document.Vocabulary.NumberingStyle),
-                ("$canon", document.SourceCanonicalPath),
-                ("$srcSha", document.SourceSha256),
-                ("$srcSize", document.SourceFileSizeBytes),
-                ("$srcMtime", document.SourceLastWriteTimeUtc?.ToString("O")));
-
-            foreach (var p in document.Pages)
-            {
-                await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
-                    conn, tx,
-                    "INSERT INTO DocumentPages (PageNumber, WidthPts, HeightPts, RotationDegrees) VALUES ($num, $w, $h, $rot);",
-                    cancellationToken,
-                    ("$num", p.PageNumber), ("$w", p.WidthPts), ("$h", p.HeightPts), ("$rot", p.RotationDegrees));
-            }
-
-            foreach (var f in document.Figures)
-            {
-                await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
-                    conn, tx,
-                    """
-                    INSERT INTO DocumentFigures (
-                        Id, SortIndex, PageNumber, PageFigureIndex, Category, BboxX, BboxY, BboxW, BboxH,
-                        Confidence, Caption, Label, Source, LastExtractedPath,
-                        CaptionBboxX, CaptionBboxY, CaptionBboxW, CaptionBboxH,
-                        VocabPrefix, FigureNumber, NormalizedNumber
-                    ) VALUES ($id, $idx, $page, $pidx, $cat, $x, $y, $w, $h, $conf, $cap, $lbl, $src, $ext, $cx, $cy, $cw, $ch, $vpref, $fnum, $nn);
-                    """,
-                    cancellationToken,
-                    ("$id", f.Id), ("$idx", f.Index), ("$page", f.PageNumber), ("$pidx", f.PageFigureIndex),
-                    ("$cat", f.Category.ToString().ToLowerInvariant()), ("$x", f.BoundingBox.X), ("$y", f.BoundingBox.Y),
-                    ("$w", f.BoundingBox.Width), ("$h", f.BoundingBox.Height), ("$conf", f.Confidence),
-                    ("$cap", f.Caption), ("$lbl", f.Label), ("$src", DocumentFigure.FormatSourceTag(f.Source)),
-                    ("$ext", f.LastExtractedPath), ("$cx", f.CaptionBoundingBox?.X), ("$cy", f.CaptionBoundingBox?.Y),
-                    ("$cw", f.CaptionBoundingBox?.Width), ("$ch", f.CaptionBoundingBox?.Height),
-                    ("$vpref", f.VocabPrefix), ("$fnum", f.FigureNumber), ("$nn", f.NormalizedNumber));
-
-                foreach (var m in f.LabelMasks)
-                {
-                    await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
-                        conn, tx,
-                        """
-                        INSERT INTO DocumentFigureMasks (
-                            FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex
-                        ) VALUES ($figId, $idx, $x, $y, $w, $h, $txt, $style, $color);
-                        """,
-                        cancellationToken,
-                        ("$figId", f.Id), ("$idx", m.Index), ("$x", m.BoundingBox.X), ("$y", m.BoundingBox.Y),
-                        ("$w", m.BoundingBox.Width), ("$h", m.BoundingBox.Height), ("$txt", m.LabelText),
-                        ("$style", FigureLabelMask.FormatStyle(m.Style)), ("$color", m.ColorHex));
-                }
-            }
-
+            await SqliteWorkspaceMapper.WriteDocumentAsync(conn, tx, document, cancellationToken);
             await tx.CommitAsync(cancellationToken);
         }
 
@@ -140,7 +40,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
         var entry = await ResolveDocumentEntryAsync(documentId, cancellationToken);
         if (entry is null) return null;
 
-        var doc = await LoadDocumentAsync(entry.DbPath, entry.StorageDirectory, cancellationToken);
+        var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(entry.DbPath, entry.StorageDirectory, cancellationToken);
         return doc is null ? null : new DocumentLookupContext(doc, entry.StorageDirectory, entry.DbPath);
     }
 
@@ -227,7 +127,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
         var fullDir = Path.GetFullPath(directoryPath);
         foreach (var dbPath in Directory.EnumerateFiles(fullDir, "Doc_*.db").OrderByDescending(File.GetLastWriteTimeUtc))
         {
-            var doc = await LoadDocumentAsync(dbPath, fullDir, cancellationToken);
+            var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(dbPath, fullDir, cancellationToken);
             if (doc is not null)
             {
                 await RegisterDocumentAsync(doc, dbPath, cancellationToken);
@@ -239,7 +139,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
         {
             var candidateDb = Path.Combine(subDir, $"{Path.GetFileName(subDir)}.db");
             if (!File.Exists(candidateDb)) continue;
-            var doc = await LoadDocumentAsync(candidateDb, subDir, cancellationToken);
+            var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(candidateDb, subDir, cancellationToken);
             if (doc is not null)
             {
                 await RegisterDocumentAsync(doc, candidateDb, cancellationToken);
@@ -312,7 +212,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
                 if (!string.IsNullOrWhiteSpace(c.Sha) &&
                     string.Equals(c.Sha, sha256Hash, StringComparison.OrdinalIgnoreCase))
                 {
-                    var doc = await LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
+                    var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
                     if (doc is not null && workingDirectoryProvider.FileExists(doc.StoredPdfPath))
                         return new DocumentLookupContext(doc, c.StorageDir, c.DbPath);
                 }
@@ -332,7 +232,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
                     c.Size.HasValue && c.Size.Value == fileSizeBytes.Value &&
                     c.Mtime.HasValue && Math.Abs((c.Mtime.Value - lastWriteTimeUtc.Value).TotalSeconds) <= 1.0)
                 {
-                    var doc = await LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
+                    var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
                     if (doc is not null && workingDirectoryProvider.FileExists(doc.StoredPdfPath))
                         return new DocumentLookupContext(doc, c.StorageDir, c.DbPath);
                 }
@@ -345,7 +245,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
             if (!string.IsNullOrWhiteSpace(c.Sha) || !string.IsNullOrWhiteSpace(c.Canon))
                 continue;
 
-            var doc = await LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
+            var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
             if (doc is null) continue;
 
             await RegisterDocumentAsync(doc, c.DbPath, cancellationToken);
@@ -380,7 +280,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
         if (Directory.Exists(lookup.StorageDirectory))
             _qaOverlayStore.Cleanup(lookup.StorageDirectory);
 
-        TryCleanupWorkspaceArtifacts(
+        WorkspaceArtifactCleaner.TryCleanupWorkspaceArtifacts(
             lookup.StorageDirectory,
             lookup.DatabasePath,
             removeGeneratedImages: true,
@@ -396,116 +296,11 @@ public sealed class SqliteDocumentWorkspaceRepository(
         if (lookup is null) return;
 
         SqliteConnection.ClearAllPools();
-        TryCleanupWorkspaceArtifacts(
+        WorkspaceArtifactCleaner.TryCleanupWorkspaceArtifacts(
             lookup.StorageDirectory,
             lookup.DatabasePath,
             removeGeneratedImages: false,
             throwOnDatabaseDeleteFailure: false);
-    }
-
-    private static void TryCleanupWorkspaceArtifacts(
-        string storageDirectory,
-        string databasePath,
-        bool removeGeneratedImages,
-        bool throwOnDatabaseDeleteFailure)
-    {
-        if (!Directory.Exists(storageDirectory) && !File.Exists(databasePath))
-            return;
-
-        if (File.Exists(databasePath))
-            TryDeleteDatabaseFileWithRetry(databasePath, throwOnFailure: throwOnDatabaseDeleteFailure);
-
-        foreach (var suffix in new[] { "-wal", "-shm" })
-        {
-            string sidecar = databasePath + suffix;
-            if (File.Exists(sidecar))
-                TryDeleteDatabaseFileWithRetry(sidecar, throwOnFailure: false);
-        }
-
-        var qaManifest = Path.Combine(storageDirectory, ".qa_overlays");
-        TryDeleteFileSilent(qaManifest);
-
-        foreach (var subName in new[] { "pages", "qa_overlay" })
-        {
-            string subDir = Path.Combine(storageDirectory, subName);
-            if (!Directory.Exists(subDir)) continue;
-            if (removeGeneratedImages)
-            {
-                try
-                {
-                    foreach (var f in Directory.EnumerateFiles(subDir, "page_*.*"))
-                        TryDeleteFileSilent(f);
-                }
-                catch { }
-            }
-            TryDeleteEmptyDirectorySilent(subDir);
-        }
-
-        var figuresDir = Path.Combine(storageDirectory, "figures");
-        if (Directory.Exists(figuresDir))
-        {
-            if (removeGeneratedImages)
-            {
-                try
-                {
-                    foreach (var f in Directory.EnumerateFiles(figuresDir))
-                    {
-                        string name = Path.GetFileName(f);
-                        if (name.StartsWith("fig_", StringComparison.OrdinalIgnoreCase) ||
-                            name.StartsWith("Fig_", StringComparison.Ordinal) ||
-                            string.Equals(name, "manifest.json", StringComparison.OrdinalIgnoreCase))
-                        {
-                            TryDeleteFileSilent(f);
-                        }
-                    }
-                }
-                catch { }
-            }
-            TryDeleteEmptyDirectorySilent(figuresDir);
-        }
-
-        // Delete containing folder ONLY if completely empty — never deletes user PDFs or unrelated files.
-        TryDeleteEmptyDirectorySilent(storageDirectory);
-    }
-
-    private static void TryDeleteDatabaseFileWithRetry(string filePath, bool throwOnFailure)
-    {
-        const int maxAttempts = 6;
-        Exception? lastError = null;
-        for (int attempt = 1; attempt <= maxAttempts; attempt++)
-        {
-            try
-            {
-                if (!File.Exists(filePath)) return;
-                File.SetAttributes(filePath, FileAttributes.Normal);
-                File.Delete(filePath);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                lastError = ex;
-                if (attempt < maxAttempts)
-                {
-                    SqliteConnection.ClearAllPools();
-                    Thread.Sleep(25 * attempt);
-                }
-            }
-        }
-
-        if (throwOnFailure && File.Exists(filePath))
-            throw new IOException($"Failed to delete workspace database '{filePath}': {lastError?.Message}", lastError);
-    }
-
-    private static void TryDeleteFileSilent(string path) => PathFileHelpers.TryDeleteFileSilent(path);
-
-    private static void TryDeleteEmptyDirectorySilent(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
-                Directory.Delete(path, recursive: false);
-        }
-        catch { }
     }
 
     private async Task DeregisterDocumentAsync(string documentId, CancellationToken cancellationToken)
@@ -603,7 +398,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
             foreach (var candidateDb in dbFiles)
             {
                 if (registeredDbPaths.Contains(Path.GetFullPath(candidateDb))) continue;
-                var doc = await LoadDocumentAsync(candidateDb, dir, cancellationToken);
+                var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(candidateDb, dir, cancellationToken);
                 if (doc is not null) await RegisterDocumentAsync(doc, candidateDb, cancellationToken);
             }
         }
@@ -674,265 +469,5 @@ public sealed class SqliteDocumentWorkspaceRepository(
         }
 
         await tx.CommitAsync(cancellationToken);
-    }
-
-    private static async Task<PdfDocument?> LoadDocumentAsync(string dbPath, string storageDirectory, CancellationToken cancellationToken)
-    {
-        if (!File.Exists(dbPath)) return null;
-
-        try
-        {
-            await using var conn = OpenWorkspaceConnection(dbPath);
-            await conn.OpenAsync(cancellationToken);
-            await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
-
-            var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            await using (var checkCmd = conn.CreateCommand())
-            {
-                checkCmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table';";
-                await using var reader = await checkCmd.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken))
-                    tables.Add(reader.GetString(0));
-            }
-            if (!tables.Contains("DocumentMeta")) return null;
-
-            var metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
-            var figCols = tables.Contains("DocumentFigures")
-                ? await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken)
-                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            bool missingMeta = MetaOptionalColumns.Any(c => !metaCols.Contains(c.Name));
-            bool missingFig = tables.Contains("DocumentFigures") && FigureOptionalColumns.Any(c => !figCols.Contains(c.Name));
-
-            if (missingMeta || missingFig)
-            {
-                try
-                {
-                    await EnsureColumnsAsyncCompat(conn, cancellationToken);
-                    metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
-                    if (tables.Contains("DocumentFigures"))
-                        figCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken);
-                }
-                catch (SqliteException)
-                {
-                    // Read-only SQLite database: proceed using the existing schema columns without ALTER TABLE.
-                }
-            }
-
-            return await LoadDocumentFromOpenConnectionAsync(conn, storageDirectory, tables, metaCols, figCols, cancellationToken);
-        }
-        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private static async Task<PdfDocument?> LoadDocumentFromOpenConnectionAsync(
-        SqliteConnection conn,
-        string storageDirectory,
-        HashSet<string> tables,
-        HashSet<string> metaCols,
-        HashSet<string> figCols,
-        CancellationToken cancellationToken)
-    {
-        string id, title, sourcePdf, storedPdf, sha256, modelName;
-        double conf;
-        DateTimeOffset ingestedAt;
-        string? activeFigId;
-        WorkspaceMode workspaceMode;
-        bool retainDatabase;
-        List<string> scannedVocabPrefixes = [];
-        string? sourceCanonicalPath = null;
-        string? sourceSha256 = null;
-        long? sourceFileSizeBytes = null;
-        DateTimeOffset? sourceLastWriteTimeUtc = null;
-
-        static string ColExpr(HashSet<string> cols, string colName) => cols.Contains(colName) ? colName : "NULL";
-
-        await using (var metaCmd = conn.CreateCommand())
-        {
-            metaCmd.CommandText =
-                $"""
-                SELECT Id, Title, SourcePdfPath, StoredPdfPath, Sha256Hash, ModelName, ConfidenceThreshold, IngestedAtUtc,
-                       {ColExpr(metaCols, "ActiveFigureId")},
-                       {ColExpr(metaCols, "WorkspaceMode")},
-                       {ColExpr(metaCols, "RetainDatabase")},
-                       {ColExpr(metaCols, "VocabPrimaryPrefix")},
-                       {ColExpr(metaCols, "VocabPrefixesJson")},
-                       {ColExpr(metaCols, "SourceCanonicalPath")},
-                       {ColExpr(metaCols, "SourceSha256")},
-                       {ColExpr(metaCols, "SourceFileSizeBytes")},
-                       {ColExpr(metaCols, "SourceLastWriteTimeUtc")}
-                FROM DocumentMeta LIMIT 1;
-                """;
-            await using var reader = await metaCmd.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken)) return null;
-
-            id = reader.GetString(0);
-            title = reader.GetString(1);
-            sourcePdf = reader.GetString(2);
-            storedPdf = reader.GetString(3);
-            if (!File.Exists(storedPdf))
-            {
-                string localNamedPdf = Path.Combine(storageDirectory, Path.GetFileName(storedPdf));
-                string localPdf = Path.Combine(storageDirectory, "source.pdf");
-                storedPdf = File.Exists(localNamedPdf) ? localNamedPdf : (File.Exists(localPdf) ? localPdf : storedPdf);
-            }
-            sha256 = reader.GetString(4);
-            modelName = reader.GetString(5);
-            conf = reader.GetDouble(6);
-            ingestedAt = DateTimeOffset.TryParse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt)
-                ? dt
-                : DateTimeOffset.UtcNow;
-            activeFigId = reader.IsDBNull(8) ? null : reader.GetString(8);
-            workspaceMode = string.Equals(reader.IsDBNull(9) ? "standard" : reader.GetString(9), "project", StringComparison.OrdinalIgnoreCase)
-                ? WorkspaceMode.Project
-                : WorkspaceMode.Standard;
-            retainDatabase = !reader.IsDBNull(10) && reader.GetInt32(10) != 0;
-
-            if (!reader.IsDBNull(12))
-            {
-                try
-                {
-                    var parsedPrefixes = JsonSerializer.Deserialize(reader.GetString(12), ModelSettingsJsonContext.Default.ListString);
-                    if (parsedPrefixes is { Count: > 0 })
-                        scannedVocabPrefixes.AddRange(parsedPrefixes);
-                }
-                catch { }
-            }
-            if (scannedVocabPrefixes.Count == 0 && !reader.IsDBNull(11) && !string.IsNullOrWhiteSpace(reader.GetString(11)))
-                scannedVocabPrefixes.Add(reader.GetString(11));
-
-            sourceCanonicalPath = reader.IsDBNull(13) ? null : reader.GetString(13);
-            sourceSha256 = reader.IsDBNull(14) ? null : reader.GetString(14);
-            sourceFileSizeBytes = reader.IsDBNull(15) ? null : reader.GetInt64(15);
-            if (!reader.IsDBNull(16) &&
-                DateTimeOffset.TryParse(reader.GetString(16), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedMtime))
-            {
-                sourceLastWriteTimeUtc = parsedMtime;
-            }
-        }
-
-        var pages = new List<PdfPageInfo>();
-        if (tables.Contains("DocumentPages"))
-        {
-            await using var pagesCmd = conn.CreateCommand();
-            pagesCmd.CommandText = "SELECT PageNumber, WidthPts, HeightPts, RotationDegrees FROM DocumentPages ORDER BY PageNumber ASC;";
-            await using var reader = await pagesCmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-                pages.Add(new PdfPageInfo(reader.GetInt32(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetInt32(3)));
-        }
-
-        var masksByFigure = new Dictionary<string, List<FigureLabelMask>>(StringComparer.Ordinal);
-        if (tables.Contains("DocumentFigureMasks"))
-        {
-            await using var masksCmd = conn.CreateCommand();
-            masksCmd.CommandText = "SELECT FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex FROM DocumentFigureMasks ORDER BY FigureId ASC, MaskIndex ASC;";
-            await using var reader = await masksCmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                string figId = reader.GetString(0);
-                if (!masksByFigure.TryGetValue(figId, out var list))
-                    masksByFigure[figId] = list = [];
-
-                FigureLabelMask.TryParseStyle(reader.GetString(7), out var style);
-                list.Add(new FigureLabelMask(
-                    reader.GetInt32(1),
-                    new BoundingBox(reader.GetDouble(2), reader.GetDouble(3), reader.GetDouble(4), reader.GetDouble(5)),
-                    reader.IsDBNull(6) ? null : reader.GetString(6),
-                    style,
-                    reader.IsDBNull(8) ? null : reader.GetString(8)));
-            }
-        }
-
-        var figures = new List<DocumentFigure>();
-        if (tables.Contains("DocumentFigures"))
-        {
-            await using var figsCmd = conn.CreateCommand();
-            figsCmd.CommandText =
-                $"""
-                SELECT Id, SortIndex, PageNumber, PageFigureIndex, Category, BboxX, BboxY, BboxW, BboxH,
-                       Confidence, Caption, Label, Source, LastExtractedPath,
-                       {ColExpr(figCols, "CaptionBboxX")},
-                       {ColExpr(figCols, "CaptionBboxY")},
-                       {ColExpr(figCols, "CaptionBboxW")},
-                       {ColExpr(figCols, "CaptionBboxH")},
-                       {ColExpr(figCols, "VocabPrefix")},
-                       {ColExpr(figCols, "FigureNumber")},
-                       {ColExpr(figCols, "NormalizedNumber")}
-                FROM DocumentFigures ORDER BY SortIndex ASC;
-                """;
-            await using var reader = await figsCmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                // Skip legacy non-image/diagram rows (e.g., table, formula) structurally
-                if (!DocumentFigure.TryParseCategory(reader.GetString(4), out var category))
-                    continue;
-
-                string figId = reader.GetString(0);
-                DocumentFigure.TryParseDetectionSource(reader.GetString(12), out var source);
-                var bbox = new BoundingBox(reader.GetDouble(5), reader.GetDouble(6), reader.GetDouble(7), reader.GetDouble(8));
-                BoundingBox? captionBox = !reader.IsDBNull(14) && !reader.IsDBNull(15) && !reader.IsDBNull(16) && !reader.IsDBNull(17)
-                    ? new BoundingBox(reader.GetDouble(14), reader.GetDouble(15), reader.GetDouble(16), reader.GetDouble(17))
-                    : null;
-
-                masksByFigure.TryGetValue(figId, out var figMasks);
-                figures.Add(DocumentFigure.Rehydrate(
-                    figId, id, reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), category, bbox,
-                    reader.GetDouble(9), reader.IsDBNull(10) ? null : reader.GetString(10), reader.GetString(11),
-                    source, reader.IsDBNull(13) ? null : reader.GetString(13), captionBox, figMasks,
-                    reader.IsDBNull(18) ? null : reader.GetString(18),
-                    reader.IsDBNull(19) ? null : reader.GetString(19),
-                    reader.IsDBNull(20) ? null : reader.GetString(20)));
-            }
-        }
-
-        return PdfDocument.Rehydrate(
-            id, title, sourcePdf, storedPdf, sha256, storageDirectory, modelName, conf,
-            ingestedAt, activeFigId, pages, figures, workspaceMode, retainDatabase, scannedVocabPrefixes,
-            sourceCanonicalPath, sourceSha256, sourceFileSizeBytes, sourceLastWriteTimeUtc);
-    }
-
-    private static SqliteConnection OpenWorkspaceConnection(string dbPath) =>
-        new($"Data Source={dbPath};Pooling=False;Default Timeout=5");
-
-    private static async Task EnsureColumnsAsyncCompat(SqliteConnection conn, CancellationToken cancellationToken)
-    {
-        await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentMeta", MetaOptionalColumns, cancellationToken);
-        await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentFigures", FigureOptionalColumns, cancellationToken);
-    }
-
-    private static async Task EnsureWorkspaceSchemaAsync(SqliteConnection conn, CancellationToken cancellationToken)
-    {
-        await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
-            conn, null,
-            """
-            CREATE TABLE IF NOT EXISTS DocumentMeta (
-                Id TEXT PRIMARY KEY, Title TEXT NOT NULL, SourcePdfPath TEXT NOT NULL, StoredPdfPath TEXT NOT NULL,
-                Sha256Hash TEXT NOT NULL, ModelName TEXT NOT NULL, ConfidenceThreshold REAL NOT NULL,
-                IngestedAtUtc TEXT NOT NULL, ActiveFigureId TEXT NULL,
-                WorkspaceMode TEXT NOT NULL DEFAULT 'standard', RetainDatabase INTEGER NOT NULL DEFAULT 0,
-                VocabPrimaryPrefix TEXT NULL, VocabPrefixesJson TEXT NULL, VocabNumberingStyle TEXT NOT NULL DEFAULT 'none',
-                SourceCanonicalPath TEXT NULL, SourceSha256 TEXT NULL, SourceFileSizeBytes INTEGER NULL, SourceLastWriteTimeUtc TEXT NULL
-            );
-            CREATE TABLE IF NOT EXISTS DocumentPages (
-                PageNumber INTEGER PRIMARY KEY, WidthPts REAL NOT NULL, HeightPts REAL NOT NULL, RotationDegrees INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS DocumentFigures (
-                Id TEXT PRIMARY KEY, SortIndex INTEGER NOT NULL, PageNumber INTEGER NOT NULL, PageFigureIndex INTEGER NOT NULL,
-                Category TEXT NOT NULL, BboxX REAL NOT NULL, BboxY REAL NOT NULL, BboxW REAL NOT NULL, BboxH REAL NOT NULL,
-                Confidence REAL NOT NULL, Caption TEXT NULL, Label TEXT NOT NULL, Source TEXT NOT NULL, LastExtractedPath TEXT NULL,
-                CaptionBboxX REAL NULL, CaptionBboxY REAL NULL, CaptionBboxW REAL NULL, CaptionBboxH REAL NULL,
-                VocabPrefix TEXT NULL, FigureNumber TEXT NULL, NormalizedNumber TEXT NULL
-            );
-            CREATE TABLE IF NOT EXISTS DocumentFigureMasks (
-                FigureId TEXT NOT NULL, MaskIndex INTEGER NOT NULL, BboxX REAL NOT NULL, BboxY REAL NOT NULL,
-                BboxW REAL NOT NULL, BboxH REAL NOT NULL, LabelText TEXT NULL, Style TEXT NOT NULL, ColorHex TEXT NULL,
-                PRIMARY KEY (FigureId, MaskIndex)
-            );
-            """,
-            cancellationToken);
-
-        await EnsureColumnsAsyncCompat(conn, cancellationToken);
     }
 }
