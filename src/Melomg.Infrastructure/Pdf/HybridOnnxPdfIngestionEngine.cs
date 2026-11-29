@@ -13,48 +13,7 @@ using Melomg.Infrastructure.Onnx;
 
 namespace Melomg.Infrastructure.Pdf;
 
-public sealed record ParsedPdfImageXObject(
-    string Name,
-    int ObjectNumber,
-    int PixelWidth,
-    int PixelHeight);
-
-public sealed record ParsedImagePlacement(
-    string ResourceName,
-    BoundingBox Box,
-    ParsedPdfImageXObject? Image);
-
-public sealed record ParsedVectorShape(
-    bool IsRectangle,
-    BoundingBox Bounds,
-    int SegmentCount);
-
-public sealed record ParsedTextSpan(
-    double X,
-    double Y,
-    double Width,
-    double FontSize,
-    string Text,
-    double Height = 0)
-{
-    public double EffectiveHeight => Height > 0 ? Height : Math.Max(8.0, FontSize * 1.18);
-    public double Bottom => Y + EffectiveHeight;
-    public double Right => X + Width;
-}
-
-public sealed record ParsedPdfFormXObject(
-    string Name,
-    int ObjectNumber,
-    double[] Matrix,
-    string DictionaryText,
-    int StreamOffset,
-    int StreamLength);
-
-public sealed record ParsedPageScene(
-    PdfPageInfo PageInfo,
-    IReadOnlyList<ParsedImagePlacement> ImagePlacements,
-    IReadOnlyList<ParsedVectorShape> VectorShapes,
-    IReadOnlyList<ParsedTextSpan> TextSpans);
+internal sealed record PdfObjectEntry(int ObjectNumber, string DictionaryText, int StreamOffset, int StreamLength, int FileOffset = 0);
 
 public sealed partial class HybridOnnxPdfIngestionEngine(
     OnnxProtobufEngine onnxEngine,
@@ -1471,7 +1430,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
     // Lazy Byte-Level PDF 1.6 Object Scanner + ObjStm Unpacker + PNG Predictor
     // =========================================================================
 
-    private sealed record PdfObjectEntry(int ObjectNumber, string DictionaryText, int StreamOffset, int StreamLength, int FileOffset = 0);
 
     private sealed record PdfDocumentIndex(
         string SuggestedTitle,
@@ -1731,7 +1689,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             if (!pageInfo.IsSuccess)
                 return pageInfo.Error!;
 
-            var resources = ResolvePageResources(pdfBytes, pageObjId, objects);
+            var resources = PdfToUnicodeDecoder.ResolvePageResources(pdfBytes, pageObjId, objects);
             var contentBytes = CollectPageContentStream(pdfBytes, pageObj.DictionaryText, objects);
             var (placements, vectorShapes, textSpans) = ParsePageContentStream(
                 pdfBytes,
@@ -1752,7 +1710,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         }
     }
 
-    private static byte[] DecodeStreamPayload(string dictText, ReadOnlySpan<byte> raw)
+    internal static byte[] DecodeStreamPayload(string dictText, ReadOnlySpan<byte> raw)
     {
         if (raw.Length == 0)
             return [];
@@ -2065,7 +2023,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         WalkPageParentChain(pageObjId, objects, static dict =>
             TryParseIntEntry(dict, "/Rotate", out int rot) ? rot : (int?)null) ?? 0;
 
-    private static string? ResolveSubDictionary(string parentDict, string key, Dictionary<int, PdfObjectEntry> objects)
+    internal static string? ResolveSubDictionary(string parentDict, string key, Dictionary<int, PdfObjectEntry> objects)
     {
         var exactKeyRegex = new Regex(Regex.Escape(key) + @"(?=[/\s<\[\(\r\n])", RegexOptions.CultureInvariant);
         var keyMatch = exactKeyRegex.Match(parentDict);
@@ -2403,7 +2361,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                                     formObj.DictionaryText,
                                     new ReadOnlySpan<byte>(pdfBytes, formObj.StreamOffset, formObj.StreamLength));
                                 var formCtm = MultiplyMatrix(formObj.Matrix, ctm);
-                                var childRes = MergeFormResources(pdfBytes, formObj.DictionaryText, resources, objects);
+                                var childRes = PdfToUnicodeDecoder.MergeFormResources(pdfBytes, formObj.DictionaryText, resources, objects);
                                 ParseContentStreamRecursive(
                                     pdfBytes,
                                     objects,
@@ -2421,7 +2379,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                                     textSpans);
                             }
                         }
-                        else if (resources.Images.TryGetValue(resName, out var imgObj))
+                        else if (resources.ImageNames.Contains(resName))
                         {
                             var corners = new[]
                             {
@@ -2435,7 +2393,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                                 corners.Min(c => c.Y),
                                 corners.Max(c => c.X),
                                 corners.Max(c => c.Y));
-                            placements.Add(new ParsedImagePlacement(resName, imBox, imgObj));
+                            placements.Add(new ParsedImagePlacement(imBox));
                         }
                         break;
                     case "BT":
@@ -2489,8 +2447,8 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                         }
                         resources.ToUnicodeFonts.TryGetValue(activeFontName ?? string.Empty, out var cmap);
                         string txt = tok == "TJ"
-                            ? DecodeTjArrayOperand(operands[^1], cmap)
-                            : DecodeTextOperand(operands[^1], cmap);
+                            ? PdfToUnicodeDecoder.DecodeTjArrayOperand(operands[^1], cmap)
+                            : PdfToUnicodeDecoder.DecodeTextOperand(operands[^1], cmap);
                         if (!string.IsNullOrWhiteSpace(txt))
                         {
                             double tmHorizScale = Math.Max(0.01, Math.Sqrt(textMatrix[0] * textMatrix[0] + textMatrix[1] * textMatrix[1]));
@@ -2687,7 +2645,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         a[4] * b[1] + a[5] * b[3] + b[5]
     ];
 
-    private static string UnescapePdfString(string raw)
+    internal static string UnescapePdfString(string raw)
     {
         var sb = new StringBuilder(raw.Length);
         for (int i = 0; i < raw.Length; i++)
@@ -2794,8 +2752,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
     [GeneratedRegex(@"(\d+)\s+\d+\s+R\b", RegexOptions.Compiled)]
     private static partial Regex IndirectRefRegex();
 
-    [GeneratedRegex(@"/([A-Za-z0-9_+.\-]+)\s+(\d+)\s+\d+\s+R\b", RegexOptions.Compiled)]
-    private static partial Regex NamedRefRegex();
 
     [GeneratedRegex(@"/MediaBox\s*\[\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\]", RegexOptions.Compiled)]
     private static partial Regex MediaBoxRegex();
