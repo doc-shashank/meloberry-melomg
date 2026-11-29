@@ -14,7 +14,10 @@ public sealed record RenderPagesResponse(
     bool Overlay, string RenderEngine, int RenderedCount, IReadOnlyList<RenderedPageArtifact> Artifacts);
 
 public sealed class RenderPagesHandler(
-    IDocumentWorkspaceRepository repository, IPageSnapshotExporter exporter, IWorkingDirectoryProvider workingDirectoryProvider)
+    IDocumentWorkspaceRepository repository,
+    IPageSnapshotExporter exporter,
+    IWorkingDirectoryProvider workingDirectoryProvider,
+    IQaOverlayStore qaOverlayStore)
 {
     public async Task<Result<RenderPagesResponse>> HandleAsync(RenderPagesCommand command, CancellationToken cancellationToken = default)
     {
@@ -43,7 +46,7 @@ public sealed class RenderPagesHandler(
 
         var artifacts = exportRes.Value;
         if (optsRes.Value.Overlay && artifacts.Count > 0)
-            QaOverlayManifestHelper.Track(lookup.StorageDirectory, artifacts);
+            qaOverlayStore.Track(lookup.StorageDirectory, artifacts);
 
         return new RenderPagesResponse(
             doc.Id, outDir, optsRes.Value.Format, optsRes.Value.Dpi, optsRes.Value.Quality, optsRes.Value.Overlay,

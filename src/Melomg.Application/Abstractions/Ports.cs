@@ -115,6 +115,12 @@ public interface IPageSnapshotExporter
         string outputDirectory, CancellationToken cancellationToken = default);
 }
 
+public interface IQaOverlayStore
+{
+    void Track(string workspaceStorageDir, IReadOnlyList<RenderedPageArtifact> artifacts);
+    int Cleanup(string workspaceStorageDir);
+}
+
 public sealed record PdfIngestionAnalysis(
     string SuggestedTitle, string Sha256Hash, IReadOnlyList<PdfPageInfo> Pages,
     IReadOnlyList<DetectedFigureCandidate> Candidates, OnnxModelMetadata ModelUsed,

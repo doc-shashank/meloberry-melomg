@@ -14,7 +14,6 @@ public sealed class IngestCliCommand : CliCommand
             Usage: UsageText,
             Description: "Ingests a PDF (or opens/refreshes a project) and returns detected vocabulary, anomaly checks, and figure outline.",
             HandlerType: typeof(Handler),
-            Category: CommandCategory.Documents,
             Examples:
             [
                 "melomg ingest ./paper.pdf",
@@ -100,7 +99,6 @@ public sealed class GetCliCommand : CliCommand
             Usage: UsageText,
             Description: "Inspects an ingested document or figure using compact outline (default), full, or ids views.",
             HandlerType: typeof(Handler),
-            Category: CommandCategory.Documents,
             Examples:
             [
                 "melomg get Doc_2026...",
@@ -204,7 +202,6 @@ public sealed class LsCliCommand : CliCommand
             Usage: UsageText,
             Description: "Lists discovered Doc_<d/t> workspaces and their detected figure vocabulary.",
             HandlerType: typeof(Handler),
-            Category: CommandCategory.Documents,
             Examples: ["melomg ls", "melomg ls ./work --json"],
             AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
     {
@@ -238,6 +235,37 @@ public sealed class LsCliCommand : CliCommand
 
             CliCommandHelpers.WriteOutput(context, res.Value, sb.ToString().TrimEnd());
             return ExitCodes.Success;
+        }
+    }
+}
+
+public sealed class RmCliCommand : CliCommand
+{
+    private const string UsageText = "rm <addr>";
+
+    public RmCliCommand()
+        : base(new CommandDescriptor(
+            Verb: "rm",
+            Usage: UsageText,
+            Description: "Deletes a document workspace or figure immediately (non-interactive).",
+            HandlerType: typeof(Handler),
+            Examples: ["melomg rm Doc_2026...#2.1", "melomg rm Doc_2026..."],
+            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
+    {
+    }
+
+    public sealed class Handler(DeleteTargetHandler useCase) : ICommandHandler
+    {
+        public async Task<int> InvokeAsync(CliInvocationContext context)
+        {
+            if (context.PositionalArgs.Count != 1)
+                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Usage: {UsageText}", context.GlobalOptions.Json);
+
+            var res = await useCase.HandleAsync(new DeleteTargetCommand(context.PositionalArgs[0]), context.CancellationToken);
+            return CliCommandHelpers.Finish(context, res, v =>
+                v.EntityKind == "document"
+                    ? $"Deleted document workspace {v.DeletedId}."
+                    : $"Deleted figure {v.DeletedId} from {v.DocumentId} (remaining: {v.RemainingFigures}).");
         }
     }
 }

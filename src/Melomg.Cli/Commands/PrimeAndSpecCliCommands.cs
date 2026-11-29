@@ -42,7 +42,6 @@ public sealed class PrimeCliCommand : CliCommand
             Usage: "prime [--format grammar|agents-md] [--cli-prefix <cmd>]",
             Description: "Prints the compact AI-agent grammar card or embeddable AGENTS.md reference.",
             HandlerType: typeof(Handler),
-            Category: CommandCategory.Discovery,
             Examples:
             [
                 "melomg prime",
@@ -216,7 +215,6 @@ public sealed class SpecCliCommand : CliCommand
             Usage: "spec [topic...]",
             Description: "Prints focused micro-schemas and documentation for extract, patch, mask, batch, vocab, onnx, or errors.",
             HandlerType: typeof(Handler),
-            Category: CommandCategory.Discovery,
             Examples: ["melomg spec", "melomg spec extract vocab"],
             AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
     {
@@ -268,7 +266,6 @@ public sealed class VersionCliCommand : CliCommand
             Usage: "version",
             Description: "Prints melomg CLI version and .NET runtime details.",
             HandlerType: typeof(Handler),
-            Category: CommandCategory.Discovery,
             AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
     {
     }

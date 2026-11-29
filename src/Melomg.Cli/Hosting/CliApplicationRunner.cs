@@ -30,6 +30,7 @@ public static class CliServiceRegistration
         RegisterCommand<MaskCliCommand, MaskCliCommand.Handler>(services);
 
         // Extraction, Page Rendering, Batch, Check & Deletion
+        services.AddScoped<BatchStepExecutor>();
         RegisterCommand<ExtractCliCommand, ExtractCliCommand.Handler>(services);
         RegisterCommand<RenderCliCommand, RenderCliCommand.Handler>(services);
         RegisterCommand<BatchCliCommand, BatchCliCommand.Handler>(services);

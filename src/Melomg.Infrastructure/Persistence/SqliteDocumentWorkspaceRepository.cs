@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using Melomg.Application.Abstractions;
-using Melomg.Application.UseCases.Extraction;
 using Melomg.Domain.Documents;
 using Melomg.Infrastructure.Serialization;
 using Microsoft.Data.Sqlite;
@@ -10,8 +9,10 @@ namespace Melomg.Infrastructure.Persistence;
 
 public sealed class SqliteDocumentWorkspaceRepository(
     SqliteModelSettingsRepository registry,
-    IWorkingDirectoryProvider workingDirectoryProvider) : IDocumentWorkspaceRepository
+    IWorkingDirectoryProvider workingDirectoryProvider,
+    IQaOverlayStore? qaOverlayStore = null) : IDocumentWorkspaceRepository
 {
+    private readonly IQaOverlayStore _qaOverlayStore = qaOverlayStore ?? new FileSystemQaOverlayStore();
     private static readonly (string Name, string Definition)[] MetaOptionalColumns =
     [
         ("WorkspaceMode", "TEXT NOT NULL DEFAULT 'standard'"),
@@ -377,7 +378,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
         SqliteConnection.ClearAllPools();
 
         if (Directory.Exists(lookup.StorageDirectory))
-            QaOverlayManifestHelper.Cleanup(lookup.StorageDirectory);
+            _qaOverlayStore.Cleanup(lookup.StorageDirectory);
 
         TryCleanupWorkspaceArtifacts(
             lookup.StorageDirectory,

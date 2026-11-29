@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddSingleton<IFigureImageExtractor>(sp => sp.GetRequiredService<PngJpegFigureExtractor>());
         services.AddSingleton<IPageSnapshotExporter>(sp => sp.GetRequiredService<PngJpegFigureExtractor>());
 
+        services.AddSingleton<IQaOverlayStore, FileSystemQaOverlayStore>();
         services.AddSingleton<SqliteModelSettingsRepository>();
         services.AddSingleton<IModelSettingsRepository>(sp => sp.GetRequiredService<SqliteModelSettingsRepository>());
         services.AddScoped<IDocumentWorkspaceRepository, SqliteDocumentWorkspaceRepository>();
