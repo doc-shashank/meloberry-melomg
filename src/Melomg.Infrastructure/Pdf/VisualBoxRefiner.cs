@@ -171,7 +171,7 @@ internal static class VisualBoxRefiner
         double pageW,
         double pageH)
     {
-        if (!HybridOnnxPdfIngestionEngine.IsProseCalloutBox(box, textSpans))
+        if (!PageFigureDetector.IsProseCalloutBox(box, textSpans))
             return false;
 
         double scaleX = bitmap.Width / Math.Max(1.0, pageW);

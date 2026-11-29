@@ -125,7 +125,7 @@ public sealed record PdfIngestionAnalysis(
     string SuggestedTitle, string Sha256Hash, IReadOnlyList<PdfPageInfo> Pages,
     IReadOnlyList<DetectedFigureCandidate> Candidates, OnnxModelMetadata ModelUsed,
     double EffectiveConfidenceThreshold, string InferenceEngine = "managed-fallback",
-    DocumentVocabulary? Vocabulary = null, IReadOnlyList<string>? ScannedVocabPrefixes = null,
+    IReadOnlyList<string>? ScannedVocabPrefixes = null,
     string? SourceCanonicalPath = null, long? SourceFileSizeBytes = null, DateTimeOffset? SourceLastWriteTimeUtc = null);
 
 public sealed record OnnxRuntimeInstallRequest(string Provider = "directml", bool IncludeModel = true, bool Force = false);

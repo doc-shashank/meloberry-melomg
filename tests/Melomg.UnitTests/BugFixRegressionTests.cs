@@ -340,7 +340,7 @@ public sealed class BugFixRegressionTests
         // Bug 42: Two-column page reading order puts left-column before right-column and orders series ascending
         var c231 = new DetectedFigureCandidate(29, FigureCategory.Figure, new BoundingBox(320, 60, 220, 140), 0.9, "Fig. 2.31 Right top", "Fig. 2.31", DetectionSource.Hybrid, null, "Fig.", "2.31");
         var c230 = new DetectedFigureCandidate(29, FigureCategory.Figure, new BoundingBox(40, 120, 220, 140), 0.9, "Fig. 2.30 Left lower", "Fig. 2.30", DetectionSource.Hybrid, null, "Fig.", "2.30");
-        var ordered = HybridOnnxPdfIngestionEngine.AbsorbContainedSubFigures([c231, c230], pageWidthPts: 612);
+        var ordered = PageFigureDetector.AbsorbContainedSubFigures([c231, c230], pageWidthPts: 612);
         Assert.Equal(["2.30", "2.31"], ordered.Select(c => c.FigureNumber ?? string.Empty).ToArray());
     }
 

@@ -877,7 +877,7 @@ public sealed class OnnxAndPdfIngestionTests
             "Fig. 2.31",
             DetectionSource.Hybrid);
 
-        var kept = HybridOnnxPdfIngestionEngine.AbsorbContainedSubFigures([outer, innerSubPanel, distinctSibling, distinctNested]);
+        var kept = PageFigureDetector.AbsorbContainedSubFigures([outer, innerSubPanel, distinctSibling, distinctNested]);
 
         Assert.Equal(3, kept.Count);
         Assert.DoesNotContain(kept, c => c.Label == "Figure p28.2");
@@ -907,7 +907,7 @@ public sealed class OnnxAndPdfIngestionTests
             new(265, 300, 220, 9, "normal prose in right column", 10) // gap = 265 - 247 = 18 pts
         };
 
-        var merged = HybridOnnxPdfIngestionEngine.MergeTextSpansOnSameLine(raw, maxGapPts: 14.0);
+        var merged = PageFigureDetector.MergeTextSpansOnSameLine(raw, maxGapPts: 14.0);
         Assert.Equal(2, merged.Count);
         Assert.Contains("Fig. 2.30 Morphology of injury.", merged[0].Text);
         Assert.Equal("normal prose in right column", merged[1].Text);
@@ -943,9 +943,8 @@ public sealed class OnnxAndPdfIngestionTests
                 (c.Caption ?? c.Label ?? string.Empty).Contains("9.9", StringComparison.OrdinalIgnoreCase));
             Assert.Contains(analysis.Candidates, c =>
                 string.Equals(c.FigureNumber, "2.1", StringComparison.Ordinal));
-            Assert.NotNull(analysis.Vocabulary);
-            Assert.Equal("Fig.", analysis.Vocabulary!.PrimaryPrefix);
-            Assert.Contains("Fig.", analysis.Vocabulary.DetectedPrefixes);
+            Assert.NotNull(analysis.ScannedVocabPrefixes);
+            Assert.Contains("Fig.", analysis.ScannedVocabPrefixes!);
 
             // Verify collision-safe semantic naming (fig_2.1.png, fig_2.1_2.png) vs --naming id (Fig_*.png)
             string wsDir = Path.Combine(tempRoot, "Doc_Sem");
