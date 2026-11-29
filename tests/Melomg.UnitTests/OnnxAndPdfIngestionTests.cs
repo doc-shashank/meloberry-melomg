@@ -829,7 +829,7 @@ public sealed class OnnxAndPdfIngestionTests
         };
 
         var noisyBox = new BoundingBox(38, 0, 524, 222);
-        var trimmed = HybridOnnxPdfIngestionEngine.TrimRunningHeaderAndFooter(noisyBox, bmp, spans, pageW, pageH);
+        var trimmed = VisualBoxRefiner.TrimRunningHeaderAndFooter(noisyBox, bmp, spans, pageW, pageH);
 
         Assert.InRange(trimmed.Y, 52.0, 58.0);
         Assert.Equal(noisyBox.Bottom, trimmed.Bottom, precision: 2);
@@ -891,12 +891,12 @@ public sealed class OnnxAndPdfIngestionTests
     {
         var fig = new BoundingBox(55, 55, 240, 604.8);
         var bottomCap = new BoundingBox(55, 652, 230, 22);
-        var carvedBottom = HybridOnnxPdfIngestionEngine.CarveCaptionOutOfFigureBox(fig, bottomCap, 612, 792);
+        var carvedBottom = CaptionAnchorMatcher.CarveCaptionOutOfFigureBox(fig, bottomCap, 612, 792);
         Assert.True(carvedBottom.Bottom <= bottomCap.Y - 2.0, $"Expected carvedBottom ({carvedBottom.Bottom}) <= {bottomCap.Y - 2.0}");
 
         var table = new BoundingBox(50, 90, 510, 300);
         var topCap = new BoundingBox(50, 82, 260, 18);
-        var carvedTop = HybridOnnxPdfIngestionEngine.CarveCaptionOutOfFigureBox(table, topCap, 612, 792);
+        var carvedTop = CaptionAnchorMatcher.CarveCaptionOutOfFigureBox(table, topCap, 612, 792);
         Assert.True(carvedTop.Y >= topCap.Bottom + 2.0, $"Expected carvedTop.Y ({carvedTop.Y}) >= {topCap.Bottom + 2.0}");
 
         // Two words inside the left column (gap = 4 pts) SHOULD merge, while text across an 18pt column gutter MUST NOT merge

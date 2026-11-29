@@ -332,7 +332,7 @@ public sealed class BugFixRegressionTests
             y += 11.5;
         }
 
-        var anchors = HybridOnnxPdfIngestionEngine.ExtractPageCaptionAnchors(spans, 612, 792);
+        var anchors = CaptionAnchorMatcher.ExtractPageCaptionAnchors(spans, 612, 792);
         var cap = Assert.Single(anchors);
         Assert.Contains("Continuation line 8", cap.Text);
         Assert.DoesNotContain("Right column prose", cap.Text);

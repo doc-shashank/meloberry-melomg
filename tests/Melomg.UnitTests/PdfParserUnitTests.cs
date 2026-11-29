@@ -76,7 +76,7 @@ public sealed class PdfParserUnitTests
             "BT\n" +
             "/F1 12 Tf\n" +
             "18 TL\n" +
-            "100 600 Td\n" +
+            "100 200 Td\n" +
             "q\n" +
             "2 0 0 2 50 50 cm\n" +
             "/F2 6 Tf\n" +
@@ -122,8 +122,8 @@ public sealed class PdfParserUnitTests
         Assert.Equal("Fi", restored.Text);
         // Restored fontSize 12pt and unscaled CTM
         Assert.Equal(12.0, restored.FontSize, precision: 2);
-        // Restored textLeading 18pt: baseline moved from y=600 to y=582 -> top-left baseline 210 vs 192 (+18pt)
-        Assert.Equal(18.0, restored.Y - (792.0 - 600.0 - 0.90 * 12.0), precision: 2);
+        // Restored textLeading 18pt (after 8pt inner T*): baseline moved from y=200 to y=174 (+26pt top-left)
+        Assert.Equal(26.0, restored.Y - (792.0 - 200.0 - 0.90 * 12.0), precision: 2);
         // Restored unscaled X = 100
         Assert.Equal(100.0, restored.X, precision: 2);
     }

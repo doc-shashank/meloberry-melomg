@@ -291,6 +291,78 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             fileInfo.Exists ? new DateTimeOffset(fileInfo.LastWriteTimeUtc, TimeSpan.Zero) : null);
     }
 
+    public async Task<Result<IReadOnlyList<DetectedTextLabel>>> DetectLabelsInRegionAsync(
+        string pdfPath,
+        int pageNumber,
+        BoundingBox regionPts,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(pdfPath))
+            return DocumentErrors.PdfFileNotFound(string.Empty);
+
+        string fullPath = Path.GetFullPath(pdfPath.Trim());
+        var cachedResult = await GetOrBuildCachedDocumentAsync(fullPath, preloadedBytes: null, cancellationToken);
+        if (!cachedResult.IsSuccess)
+            return cachedResult.Error!;
+
+        var cachedDoc = cachedResult.Value;
+        var docIndex = cachedDoc.Index;
+        var sceneMap = cachedDoc.Scenes;
+        if (pageNumber < 1 || pageNumber > docIndex.OrderedPageIds.Count)
+            return DocumentErrors.InvalidPageNumber(pageNumber, docIndex.OrderedPageIds.Count);
+
+        if (!sceneMap.TryGetValue(pageNumber, out var scene) || scene is null)
+        {
+            var sceneRes = PdfContentStreamParser.ParseSinglePageScene(cachedDoc.PdfBytes, docIndex, docIndex.OrderedPageIds[pageNumber - 1], pageNumber, fullPath);
+            if (!sceneRes.IsSuccess)
+                return sceneRes.Error!;
+            scene = sceneRes.Value;
+            sceneMap[pageNumber] = scene;
+        }
+        double pageW = scene.PageInfo.WidthPts;
+        double pageH = scene.PageInfo.HeightPts;
+
+        // Keep separate diagram labels unmerged across wide horizontal gaps
+        var mergedLabels = MergeTextSpansOnSameLine(scene.TextSpans, maxGapPts: 14.0);
+        var labels = new List<DetectedTextLabel>();
+
+        foreach (var span in mergedLabels)
+        {
+            var text = span.Text.Trim();
+            if (text.Length == 0)
+                continue;
+
+            bool hasAlphaNum = text.Any(char.IsLetterOrDigit);
+            if (!hasAlphaNum && text.Length <= 2)
+                continue;
+
+            double cx = span.X + span.Width * 0.5;
+            double cy = span.Y + span.EffectiveHeight * 0.5;
+            if (cx < regionPts.X - 2 || cx > regionPts.Right + 2 ||
+                cy < regionPts.Y - 2 || cy > regionPts.Bottom + 2)
+            {
+                continue;
+            }
+
+            double bx = Math.Clamp(span.X, 0, Math.Max(0, pageW - 1));
+            double by = Math.Clamp(span.Y, 0, Math.Max(0, pageH - 1));
+            double bw = Math.Clamp(span.Width, 1, pageW - bx);
+            double bh = Math.Clamp(span.EffectiveHeight, 1, pageH - by);
+
+            labels.Add(new DetectedTextLabel(
+                new BoundingBox(Math.Round(bx, 2), Math.Round(by, 2), Math.Round(bw, 2), Math.Round(bh, 2)),
+                text,
+                Math.Round(span.FontSize, 2)));
+        }
+
+        var ordered = labels
+            .OrderBy(l => Math.Round(l.BoundingBox.Y / 6.0))
+            .ThenBy(l => l.BoundingBox.X)
+            .ToList();
+
+        return Result<IReadOnlyList<DetectedTextLabel>>.Success(ordered);
+    }
+
     public Task<Result> InitializeWorkspaceAsync(
         string workspaceDirectory,
         CancellationToken cancellationToken = default)
@@ -417,7 +489,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
 
         foreach (var text in mergedTextSpans)
         {
-            bool looksLikeCaption = IsCaptionText(text.Text);
+            bool looksLikeCaption = CaptionAnchorMatcher.IsCaptionText(text.Text);
             float weight = looksLikeCaption ? 0.95f : 0.25f;
             var textBox = new BoundingBox(
                 Math.Clamp(text.X, 0, Math.Max(0, pageW - 2)),
@@ -429,7 +501,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
 
         List<BoundingBox> visualGraphicRegions = [];
         if (pageBitmap is not null)
-            visualGraphicRegions = AugmentTensorWithRenderedVisualFeatures(tensor, plane, pageBitmap, mergedTextSpans, pageW, pageH);
+            visualGraphicRegions = VisualBoxRefiner.AugmentTensorWithRenderedVisualFeatures(tensor, plane, TensorGridWidth, TensorGridHeight, pageBitmap, mergedTextSpans, pageW, pageH);
 
         // 6. Execute ONNX layout model inference (prefer real neural ONNX Runtime when installed; managed fallback otherwise)
         IReadOnlyList<OnnxRawDetection> onnxDetections = neuralLayout is not null
@@ -481,12 +553,12 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         }
 
         List<PageCaptionAnchor>? offlineCaptionAnchors = neuralLayout is null
-            ? ExtractPageCaptionAnchors(mergedTextSpans, pageW, pageH)
+            ? CaptionAnchorMatcher.ExtractPageCaptionAnchors(mergedTextSpans, pageW, pageH)
             : null;
 
         bool HasNearbyFigureCaption(BoundingBox box) =>
             offlineCaptionAnchors is { Count: > 0 } &&
-            offlineCaptionAnchors.Any(a => TryScoreCaptionMatch(box, a, dominantVocabPrefix, out _));
+            offlineCaptionAnchors.Any(a => CaptionAnchorMatcher.TryScoreCaptionMatch(box, a, dominantVocabPrefix, out _));
 
         // Only promote heuristic visual-only blobs when real neural ONNX layout inference did not run
         if (neuralLayout is null)
@@ -645,13 +717,13 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             .OrderBy(x => x.Box.Y)
             .ThenBy(x => x.Box.X)
             .Select(x => (
-                Box: TrimRunningHeaderAndFooter(x.Box, pageBitmap, mergedTextSpans, pageW, pageH),
+                Box: VisualBoxRefiner.TrimRunningHeaderAndFooter(x.Box, pageBitmap, mergedTextSpans, pageW, pageH),
                 x.Confidence,
                 x.Category,
                 x.Source))
             .ToList();
 
-        var assigned = AssignCaptionsToPageFigures(ordered, mergedTextSpans, pageW, pageH, dominantVocabPrefix);
+        var assigned = CaptionAnchorMatcher.AssignCaptionsToPageFigures(ordered, mergedTextSpans, pageW, pageH, dominantVocabPrefix, offlineCaptionAnchors);
 
         var candidates = new List<DetectedFigureCandidate>(assigned.Count);
         var claimedNeuralCaptionIndices = new HashSet<int>();
@@ -662,7 +734,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             var captionBox = anchor?.Box;
 
             // Structural exclusion: discard candidates whose nearest aligned caption belongs to a Table, Box, Equation, or Algorithm
-            if (captionMatch is null && FindNearestNonFigureCaption(trimmedBox, mergedTextSpans) is not null)
+            if (captionMatch is null && CaptionAnchorMatcher.FindNearestNonFigureCaption(trimmedBox, mergedTextSpans) is not null)
                 continue;
 
             var parsedCap = anchor?.Parsed;
@@ -671,7 +743,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                 var (neuralCapBox, neuralCapIdx) = FindNearestNeuralCaptionBox(trimmedBox, neuralCaptionBoxes, claimedNeuralCaptionIndices);
                 if (captionMatch is null && neuralCapBox is not null)
                 {
-                    var expanded = ExpandRect(neuralCapBox, 4.0);
+                    var expanded = VisualBoxRefiner.ExpandRect(neuralCapBox, 4.0);
                     var overlappingSpans = mergedTextSpans
                         .Where(s => !string.IsNullOrWhiteSpace(s.Text) &&
                                     s.Right >= expanded.X && s.X <= expanded.Right &&
@@ -694,15 +766,15 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                     }
                 }
             }
-            var resolvedCategory = RefineCategoryFromCaption(category, captionMatch);
+            var resolvedCategory = CaptionAnchorMatcher.RefineCategoryFromCaption(category, captionMatch);
             var label = parsedCap?.ShortLabel ?? $"{resolvedCategory} p{scene.PageInfo.PageNumber}.{localSeq}";
 
             // Strictly carve matched caption out of crop bounds before & after label expansion and visual ink snapping
-            var carvedBox = CarveCaptionOutOfFigureBox(trimmedBox, captionBox, pageW, pageH);
-            var refinedBox = ExpandBoxWithAttachedLabels(carvedBox, mergedTextSpans, captionBox, pageW, pageH);
+            var carvedBox = CaptionAnchorMatcher.CarveCaptionOutOfFigureBox(trimmedBox, captionBox, pageW, pageH);
+            var refinedBox = VisualBoxRefiner.ExpandBoxWithAttachedLabels(carvedBox, mergedTextSpans, captionBox, pageW, pageH);
             if (pageBitmap is not null)
-                refinedBox = SnapBoxEdgesToVisualInk(refinedBox, pageBitmap, captionBox, pageW, pageH);
-            refinedBox = CarveCaptionOutOfFigureBox(refinedBox, captionBox, pageW, pageH);
+                refinedBox = VisualBoxRefiner.SnapBoxEdgesToVisualInk(refinedBox, pageBitmap, captionBox, pageW, pageH);
+            refinedBox = CaptionAnchorMatcher.CarveCaptionOutOfFigureBox(refinedBox, captionBox, pageW, pageH);
 
             localSeq++;
 
@@ -740,7 +812,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             if (suppressed.Contains(outer.Index))
                 continue;
 
-            string? outerShort = ExtractShortLabel(outer.Candidate.Caption);
+            string? outerShort = CaptionAnchorMatcher.ExtractShortLabel(outer.Candidate.Caption);
 
             foreach (var inner in byAreaDesc)
             {
@@ -753,7 +825,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                 if (inner.Candidate.BoundingBox.ComputeContainment(outer.Candidate.BoundingBox) < 0.65)
                     continue;
 
-                string? innerShort = ExtractShortLabel(inner.Candidate.Caption);
+                string? innerShort = CaptionAnchorMatcher.ExtractShortLabel(inner.Candidate.Caption);
                 if (outerShort is not null && innerShort is not null &&
                     !string.Equals(outerShort, innerShort, StringComparison.OrdinalIgnoreCase))
                 {
@@ -958,8 +1030,8 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                 double gap = span.X - (prev.X + prev.Width);
                 double allowedGap = Math.Min(maxGapPts, Math.Max(5.0, Math.Max(prev.FontSize, span.FontSize) * 0.85));
                 bool isCaptionSameFontContinuation =
-                    IsCaptionText(prev.Text) &&
-                    !IsCaptionText(span.Text) &&
+                    CaptionAnchorMatcher.IsCaptionText(prev.Text) &&
+                    !CaptionAnchorMatcher.IsCaptionText(span.Text) &&
                     Math.Abs(prev.FontSize - span.FontSize) <= 0.4 &&
                     !(prev.X < 90 && span.X >= 300) &&
                     span.X > prev.X + prev.Width * 0.65;
@@ -967,7 +1039,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                     ? -Math.Max(12.0, prev.Width * 0.25)
                     : -12.0;
                 bool startsNewCaptionAfterText =
-                    IsCaptionText(span.Text) &&
+                    CaptionAnchorMatcher.IsCaptionText(span.Text) &&
                     !string.IsNullOrWhiteSpace(prev.Text) &&
                     prev.Text.Trim().Length > 10;
                 if (sameLine && !startsNewCaptionAfterText && gap >= minGap && gap <= allowedGap)
@@ -1277,7 +1349,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         // Also promote any caption-anchored cluster/image pairs separated up to 48 pts horizontally under the same Fig. caption
         foreach (var cap in textSpans)
         {
-            if (!IsCaptionText(cap.Text)) continue;
+            if (!CaptionAnchorMatcher.IsCaptionText(cap.Text)) continue;
             var unconsumedNearby = new List<int>();
             for (int i = 0; i < images.Count; i++)
             {
@@ -1343,25 +1415,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
     private static BoundingBox ClampToPage(BoundingBox box, double pageW, double pageH) =>
         box.ClampToPage(pageW, pageH);
 
-    private static bool IsCaptionText(string text) =>
-        FigureNumberNormalizer.TryParseFigureCaption(text, out _);
-
-    private static FigureCategory RefineCategoryFromCaption(FigureCategory fallback, string? caption)
-    {
-        if (string.IsNullOrWhiteSpace(caption))
-            return fallback;
-
-        var lower = caption.TrimStart().ToLowerInvariant();
-        if (lower.StartsWith("chart", StringComparison.Ordinal) || lower.StartsWith("plot", StringComparison.Ordinal) || lower.StartsWith("graph", StringComparison.Ordinal))
-            return FigureCategory.Chart;
-        if (lower.StartsWith("diagram", StringComparison.Ordinal) || lower.StartsWith("diag", StringComparison.Ordinal) || lower.StartsWith("scheme", StringComparison.Ordinal))
-            return FigureCategory.Diagram;
-        return fallback;
-    }
-
-    private static string? ExtractShortLabel(string? caption) =>
-        FigureNumberNormalizer.TryParseFigureCaption(caption, out var parsed) ? parsed.ShortLabel : null;
-
     private static bool IsTabularTextGridInside(BoundingBox box, IReadOnlyList<ParsedTextSpan> textSpans)
     {
         var inside = textSpans
@@ -1398,7 +1451,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         return multiColRows >= 2;
     }
 
-    private static bool IsProseCalloutBox(BoundingBox box, IReadOnlyList<ParsedTextSpan> textSpans)
+    internal static bool IsProseCalloutBox(BoundingBox box, IReadOnlyList<ParsedTextSpan> textSpans)
     {
         var inside = textSpans
             .Where(s => !string.IsNullOrWhiteSpace(s.Text) &&

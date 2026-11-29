@@ -313,7 +313,7 @@ public sealed class DomainAndOrderingTests
             new(60, 470, 200, 10, "Fig. 2.6 Apoptosis cascade")
         };
 
-        var assigned = HybridOnnxPdfIngestionEngine.AssignCaptionsToPageFigures(regions, spans, 612, 792, "Fig.");
+        var assigned = CaptionAnchorMatcher.AssignCaptionsToPageFigures(regions, spans, 612, 792, "Fig.");
         Assert.Equal(2, assigned.Count);
         Assert.Equal("2.5", assigned[0].Anchor?.Parsed.NormalizedNumber);
         Assert.Equal("2.6", assigned[1].Anchor?.Parsed.NormalizedNumber);
@@ -329,7 +329,7 @@ public sealed class DomainAndOrderingTests
             new(65, 250, 290, 10, "Fig. 2.12 Dual panel ultrastructure")
         };
 
-        var fused = HybridOnnxPdfIngestionEngine.AssignCaptionsToPageFigures(multiRegions, multiSpans, 612, 792, "Fig.");
+        var fused = CaptionAnchorMatcher.AssignCaptionsToPageFigures(multiRegions, multiSpans, 612, 792, "Fig.");
         Assert.Single(fused);
         Assert.Equal("2.12", fused[0].Anchor?.Parsed.NormalizedNumber);
         Assert.True(fused[0].Box.Width >= 290);
