@@ -109,7 +109,8 @@ public sealed class ExtractCliCommand : CliCommand
             var v = res.Value;
             var sb = new StringBuilder();
             string capTag = v.IncludeCaption ? ", +caption" : "";
-            sb.AppendLine($"Extracted {v.ExtractedCount} figure(s) ({v.Format.ToUpperInvariant()} @ {v.Dpi} DPI, q={v.Quality}, pad={v.PaddingPx}px{capTag}, engine={v.RenderEngine}) -> '{v.OutputDirectory}':");
+            string reusedTag = v.ReusedExisting == true ? ", reused" : "";
+            sb.AppendLine($"Extracted {v.ExtractedCount} figure(s) ({v.Format.ToUpperInvariant()} @ {v.Dpi} DPI, q={v.Quality}, pad={v.PaddingPx}px{capTag}, engine={v.RenderEngine}{reusedTag}) -> '{v.OutputDirectory}':");
             if (v.Artifacts is not null)
             {
                 foreach (var art in v.Artifacts)

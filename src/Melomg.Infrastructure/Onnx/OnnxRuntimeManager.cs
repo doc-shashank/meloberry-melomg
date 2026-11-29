@@ -397,7 +397,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
             : new HttpClient(new SocketsHttpHandler { ConnectTimeout = connectTimeout });
 
         client.Timeout = TimeSpan.FromMinutes(5);
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("melomg/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"melomg/{MelomgVersion.Current}");
 
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -466,12 +466,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         }
     }
 
-    internal static bool IsPathInsideDirectory(string candidatePath, string rootDirectory)
-    {
-        string fullRoot = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        string fullCand = Path.GetFullPath(candidatePath);
-        return fullCand.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsPathInsideDirectory(string candidatePath, string rootDirectory) =>
+        PathFileHelpers.IsPathInsideDirectory(candidatePath, rootDirectory);
 
     private static bool HasPeMagic(string filePath)
     {
@@ -521,7 +517,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         catch { }
     }
 
-    private static void TryDeleteFileSilent(string path) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
+    private static void TryDeleteFileSilent(string path) => PathFileHelpers.TryDeleteFileSilent(path);
     private static void TryDeleteDirectorySilent(string path) { try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { } }
 
     private static void TryDeleteEmptyParentChain(string dir, string stopAtParent)

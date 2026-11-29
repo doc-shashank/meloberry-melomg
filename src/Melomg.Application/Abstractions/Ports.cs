@@ -28,12 +28,24 @@ public sealed record DocumentListItem(
     double ConfidenceThreshold, string StorageDirectory, DateTimeOffset IngestedAtUtc,
     string WorkspaceMode = "standard", string? VocabPrimaryPrefix = null);
 
+public sealed record SourcePdfIdentity(
+    string CanonicalPath,
+    string Sha256,
+    long FileSizeBytes,
+    DateTimeOffset LastWriteTimeUtc);
+
 public interface IDocumentWorkspaceRepository
 {
     Task CreateDocumentAsync(PdfDocument document, CancellationToken cancellationToken = default);
     Task SaveDocumentAsync(PdfDocument document, CancellationToken cancellationToken = default);
     Task<DocumentLookupContext?> FindDocumentAsync(string documentId, CancellationToken cancellationToken = default);
     Task<DocumentLookupContext?> FindDocumentInDirectoryAsync(string directoryPath, CancellationToken cancellationToken = default);
+    Task<DocumentLookupContext?> FindDocumentBySourcePdfAsync(
+        string canonicalPath,
+        string? sha256Hash,
+        long? fileSizeBytes,
+        DateTimeOffset? lastWriteTimeUtc,
+        CancellationToken cancellationToken = default);
     Task<FigureOwnerContext?> FindFigureOwnerAsync(string figureId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DocumentListItem>> ListDocumentsAsync(string? directoryFilter = null, CancellationToken cancellationToken = default);
     Task DeleteDocumentAsync(string documentId, CancellationToken cancellationToken = default);
@@ -107,7 +119,8 @@ public sealed record PdfIngestionAnalysis(
     string SuggestedTitle, string Sha256Hash, IReadOnlyList<PdfPageInfo> Pages,
     IReadOnlyList<DetectedFigureCandidate> Candidates, OnnxModelMetadata ModelUsed,
     double EffectiveConfidenceThreshold, string InferenceEngine = "managed-fallback",
-    DocumentVocabulary? Vocabulary = null, IReadOnlyList<string>? ScannedVocabPrefixes = null);
+    DocumentVocabulary? Vocabulary = null, IReadOnlyList<string>? ScannedVocabPrefixes = null,
+    string? SourceCanonicalPath = null, long? SourceFileSizeBytes = null, DateTimeOffset? SourceLastWriteTimeUtc = null);
 
 public sealed record OnnxRuntimeInstallRequest(string Provider = "directml", bool IncludeModel = true, bool Force = false);
 
@@ -135,6 +148,8 @@ public interface IOnnxRuntimeManager
 
 public interface IPdfIngestionEngine
 {
+    Task<Result<SourcePdfIdentity>> ComputeSourcePdfIdentityAsync(
+        string pdfPath, CancellationToken cancellationToken = default);
     Task<Result<PdfIngestionAnalysis>> AnalyzePdfAsync(
         string pdfPath, OnnxModelProfile modelProfile, double? confidenceOverride = null, CancellationToken cancellationToken = default);
     Task<Result> InitializeWorkspaceAsync(string workspaceDirectory, CancellationToken cancellationToken = default);

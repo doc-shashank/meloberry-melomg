@@ -42,4 +42,4 @@ Stateless, AI-agent-first PDF image/diagram crop extractor complementing the Mel
 
 ## Exit Codes
 
-`0` Success | `1` General/IO Error | `2` Validation/JSON/Lint Error | `3` Not Found | `4` Conflict (`Figure.AmbiguousNumber`, `Project.AlreadyExists`, `Project.PdfConflict`) | `5` Unauthorized
+`0` Success | `1` General/IO Error | `2` Validation/JSON/Lint Error | `3` Not Found | `4` Conflict (`Figure.AmbiguousNumber`, `Project.AlreadyExists`, `Project.PdfConflict`)

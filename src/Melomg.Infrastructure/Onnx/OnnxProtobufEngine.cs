@@ -88,7 +88,7 @@ public sealed partial class OnnxProtobufEngine(MelomgStorageOptions options) : I
     }
 
     public IReadOnlyList<OnnxRawDetection> RunLayoutInference(
-        float[] tensorChw, int gridW, int gridH, OnnxModelMetadata modelMeta, double confidenceThreshold, double iouThreshold)
+        float[] tensorChw, int gridW, int gridH, double confidenceThreshold, double iouThreshold)
     {
         int planeSize = gridW * gridH;
         if (tensorChw.Length < planeSize * 3) return [];

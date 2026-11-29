@@ -241,7 +241,9 @@ public sealed class IngestPdfHandler(
         var docResult = PdfDocument.Create(
             docId, resolvedTitle, fullTarget, fullTarget, analysis.Sha256Hash, workspaceDir,
             analysis.ModelUsed.ModelName, analysis.EffectiveConfidenceThreshold, TimeProvider.System.GetUtcNow(),
-            analysis.Pages, WorkspaceMode.Standard, command.RetainDatabase, analysis.ScannedVocabPrefixes);
+            analysis.Pages, WorkspaceMode.Standard, command.RetainDatabase, analysis.ScannedVocabPrefixes,
+            analysis.SourceCanonicalPath ?? fullTarget, analysis.Sha256Hash,
+            analysis.SourceFileSizeBytes, analysis.SourceLastWriteTimeUtc);
         if (!docResult.IsSuccess) return docResult.Error!;
 
         var document = docResult.Value;
@@ -370,7 +372,8 @@ public sealed class IngestPdfHandler(
             var docResult = PdfDocument.Create(
                 docId, resolvedTitle, movedPdfPath, movedPdfPath, analysis.Sha256Hash, projectDir,
                 analysis.ModelUsed.ModelName, analysis.EffectiveConfidenceThreshold, TimeProvider.System.GetUtcNow(),
-                analysis.Pages, WorkspaceMode.Project, retainDatabase: true, analysis.ScannedVocabPrefixes);
+                analysis.Pages, WorkspaceMode.Project, retainDatabase: true, analysis.ScannedVocabPrefixes,
+                movedPdfPath, analysis.Sha256Hash, analysis.SourceFileSizeBytes, analysis.SourceLastWriteTimeUtc);
             if (!docResult.IsSuccess)
             {
                 TryRollbackMovedPdf();
@@ -408,7 +411,13 @@ public sealed class IngestPdfHandler(
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
 
         var analysis = analysisResult.Value;
-        var snapRes = doc.RefreshDocumentSnapshot(analysis.Sha256Hash, analysis.Pages, TimeProvider.System.GetUtcNow());
+        var snapRes = doc.RefreshDocumentSnapshot(
+            analysis.Sha256Hash,
+            analysis.Pages,
+            TimeProvider.System.GetUtcNow(),
+            analysis.SourceCanonicalPath,
+            analysis.SourceFileSizeBytes,
+            analysis.SourceLastWriteTimeUtc);
         if (!snapRes.IsSuccess) return snapRes.Error!;
         int previousCount = doc.Figures.Count;
         var createdFigures = new List<DocumentFigure>(analysis.Candidates.Count);

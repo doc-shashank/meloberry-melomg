@@ -49,8 +49,7 @@ public sealed record GlobalCliOptions(
     bool Silent,
     bool Json,
     string? OutputDirectory = null,
-    string? ModelPath = null,
-    string? AppDataDirectory = null);
+    string? ModelPath = null);
 
 public sealed class CliInvocationContext(
     IConsole console,
@@ -89,7 +88,6 @@ public sealed record CommandDescriptor(
     string Description,
     Type HandlerType,
     CommandCategory Category = CommandCategory.Diagnostics,
-    string? DetailedNotes = null,
     IReadOnlyList<string>? Examples = null,
     IReadOnlySet<string>? AllowedOptions = null);
 
@@ -107,7 +105,6 @@ public static class ExitCodes
     public const int ValidationError = 2;
     public const int NotFound = 3;
     public const int Conflict = 4;
-    public const int Unauthorized = 5;
 }
 
 public static class CliResultExtensions
@@ -137,7 +134,6 @@ public static class CliResultExtensions
             ErrorType.Validation => ExitCodes.ValidationError,
             ErrorType.NotFound => ExitCodes.NotFound,
             ErrorType.Conflict => ExitCodes.Conflict,
-            ErrorType.Unauthorized or ErrorType.Forbidden => ExitCodes.Unauthorized,
             _ => ExitCodes.GeneralError
         };
     }

@@ -62,3 +62,39 @@ public sealed class WorkingDirectoryProvider : IWorkingDirectoryProvider
     public bool DirectoryExists(string path) => Directory.Exists(path);
     public bool FileExists(string path) => File.Exists(path);
 }
+
+internal static class PathFileHelpers
+{
+    public static string ResolveCanonicalFilePath(string path)
+    {
+        string full = Path.GetFullPath(path.Trim());
+        try
+        {
+            var info = new FileInfo(full);
+            if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } resolved)
+                return Path.GetFullPath(resolved.FullName);
+        }
+        catch { }
+        return full;
+    }
+
+    public static bool IsPathInsideDirectory(string candidatePath, string rootDirectory)
+    {
+        string fullRoot = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string fullCand = Path.GetFullPath(candidatePath);
+        return fullCand.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static void TryDeleteFileSilent(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+            }
+        }
+        catch { }
+    }
+}

@@ -10,8 +10,6 @@ public sealed record DocumentVocabulary(
     int NumberedCount,
     int UnnumberedCount)
 {
-    public static DocumentVocabulary Empty { get; } = new(null, [], "none", 0, 0);
-
     public static DocumentVocabulary BuildFrom(
         IEnumerable<DocumentFigure> figures,
         IReadOnlyList<string>? scannedPrefixes = null) =>
@@ -213,18 +211,21 @@ public static partial class FigureNumberNormalizer
         return (string.IsNullOrWhiteSpace(prefix) ? null : prefix, rest);
     }
 
-    public static string NormalizeLookupNumber(string? rawInput)
+    public static string NormalizeLookupNumber(string? rawInput, bool stripVisualPrefix = true)
     {
         if (string.IsNullOrWhiteSpace(rawInput))
             return string.Empty;
 
         string s = rawInput.Trim();
-        if (s.StartsWith('#'))
-            s = s[1..].TrimStart();
+        if (stripVisualPrefix)
+        {
+            if (s.StartsWith('#'))
+                s = s[1..].TrimStart();
 
-        var prefixMatch = LeadingVisualPrefixRegex().Match(s);
-        if (prefixMatch.Success)
-            s = s[prefixMatch.Length..].TrimStart();
+            var prefixMatch = LeadingVisualPrefixRegex().Match(s);
+            if (prefixMatch.Success)
+                s = s[prefixMatch.Length..].TrimStart();
+        }
 
         s = s.TrimEnd(':', '.', '-', '–', '—', ' ');
 

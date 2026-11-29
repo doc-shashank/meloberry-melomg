@@ -149,7 +149,7 @@ public sealed class PatchCliCommand : CliCommand
                 }
                 foreach (var prop in doc.RootElement.EnumerateObject())
                 {
-                    if (prop.Name is not ("title" or "bbox" or "caption" or "label" or "num" or "category" or "move"))
+                    if (!CliCommandHelpers.IsAllowedPatchProperty(prop.Name))
                     {
                         error = $"Unrecognized patch property '{prop.Name}'.";
                         return false;
@@ -264,10 +264,11 @@ public sealed class AddCliCommand : CliCommand
                 return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Specify either --index or a 7th positional index, not both.", context.GlobalOptions.Json);
 
             int? index = optIdx;
-            if (!index.HasValue && pos.Count == 7 &&
-                !CliCommandHelpers.TryParseOptionalPositiveIndex(pos[6], out index, out int idxErr, context.Console, context.GlobalOptions.Json))
+            if (!index.HasValue && pos.Count == 7)
             {
-                return idxErr;
+                if (!int.TryParse(pos[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPosIdx))
+                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidIndex", $"Index '{pos[6]}' must be an integer.", context.GlobalOptions.Json);
+                index = parsedPosIdx;
             }
 
             context.NamedOptions.TryGetValue("category", out var category);

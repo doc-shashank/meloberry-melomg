@@ -4,12 +4,12 @@ All commands are strictly verb-first, stateless, and non-interactive. Pass `-` f
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `prime` | `melomg prime` *(or `melomg` / `melomg --help`)* | Print compact AI-agent grammar card |
+| `prime` | `melomg prime [--format grammar\|agents-md] [--cli-prefix <cmd>]` *(or `melomg` / `melomg --help`)* | Print compact AI-agent grammar card or embeddable `AGENTS.md` reference |
 | `spec` | `melomg spec [topic...]` | Micro-specs for `extract`, `patch`, `mask`, `batch`, `vocab`, `onnx`, `errors` |
 | `ingest` | `melomg ingest <pdf\|dir\|docId> [-o dir] [--project] [--refresh] [--confidence n] [--model p] [--title t] [--offline] [--retain-db] [--quiet] [--verbose]` | Ingest PDF (defaults DB to `.meloberry/melomg/` unless `-o`/`--project`); returns `vocab`, `anomalies`, `suspectPages`, and `outline` |
 | `get` | `melomg get <addr> [--view outline\|full\|ids] [--page n] [--category figure\|diagram\|chart] [--min-conf n]` | Inspect document or figure (`outline` default) |
 | `ls` | `melomg ls [dir]` | List discovered workspaces (scans CWD and `.meloberry/melomg/`) |
-| `extract` | `melomg extract <addr\|pdf> [nums\|all...] [-o dir] [--format png\|jpg] [--dpi 72..600] [--quality q] [--padding n] [--naming number\|id] [--include-caption] [--mask-all] [--mask-match pat] [--mask-style s] [--mask-color hex] [--no-masks] [--meta] [--manifest] [--keep-overlay] [--retain-db] [--offline] [--quiet] [--verbose]` | Crop image/diagram figure(s) to PNG/JPG, optionally writing `manifest.json` |
+| `extract` | `melomg extract <addr\|pdf> [nums\|all...] [-o dir] [--format png\|jpg] [--dpi 72..600] [--quality q] [--padding n] [--naming number\|id] [--include-caption] [--mask-all] [--mask-match pat] [--mask-style s] [--mask-color hex] [--no-masks] [--meta] [--manifest] [--keep-overlay] [--retain-db] [--offline] [--quiet] [--verbose]` | Crop image/diagram figure(s) to PNG/JPG (supports natural queries like `"Fig. 2.1"` and auto-reuses retained `Doc_*` stores on `--retain-db`), optionally writing `manifest.json` |
 | `patch` | `melomg patch <addr> [file\|-] [--set k=v]... [--move idx:shift\|exchange]` | Update doc `title` or figure `bbox`, `caption`, `label`, `num`, `category`, or order |
 | `add` | `melomg add <docId> <p> <x> <y> <w> <h> [--category figure\|diagram\|chart] [--num n] [--caption t] [--label t] [--index i]`<br>`melomg add <docId> <file\|->` | Manually register an image, diagram, or chart box |
 | `mask` | `melomg mask <figAddr> <ls\|add\|auto\|rm\|clear> [args...]` | Manage label redaction masks on a figure |
@@ -19,7 +19,7 @@ All commands are strictly verb-first, stateless, and non-interactive. Pass `-` f
 | `batch` | `melomg batch <file\|-> [-o dir]` | Execute strict-typed JSON op array sequentially (`ingest`, `get`, `extract`, `patch`, `add`, `mask` incl. `add`, `render`, `check`, `rm`) with `$0.id` / `$prev.id` interpolation |
 | `model` | `melomg model <info\|set\|threshold\|reset> [args...]` | Inspect, set, tune thresholds, or reset ONNX model |
 | `runtime` | `melomg runtime <status\|install\|uninstall> [--provider directml\|cpu] [--skip-model] [--keep-model] [--force]` | Manage AppData ONNX Runtime DLLs and DocLayout-YOLO weights (verified via pinned SHA-256 digests) |
-| `version` | `melomg version` *(or `-v` / `--version`)* | Print CLI version and .NET runtime |
+| `version` | `melomg version` *(or `-v` / `--version`)* | Print CLI version, .NET runtime, and supported contract capabilities |
 
 ## Strict Validation Notes
 

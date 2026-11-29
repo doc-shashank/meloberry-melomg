@@ -43,7 +43,8 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
                     DocumentId TEXT PRIMARY KEY, Title TEXT NOT NULL, PageCount INTEGER NOT NULL, FigureCount INTEGER NOT NULL,
                     ModelName TEXT NOT NULL, ConfidenceThreshold REAL NOT NULL, DbPath TEXT NOT NULL,
                     StorageDirectory TEXT NOT NULL, IngestedAtUtc TEXT NOT NULL, WorkspaceMode TEXT NOT NULL DEFAULT 'standard',
-                    VocabPrimaryPrefix TEXT NULL
+                    VocabPrimaryPrefix TEXT NULL, SourceCanonicalPath TEXT NULL, SourceSha256 TEXT NULL,
+                    SourceFileSizeBytes INTEGER NULL, SourceLastWriteTimeUtc TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS FigureEntityIndex (FigureId TEXT PRIMARY KEY, DocumentId TEXT NOT NULL);
                 """;
@@ -51,7 +52,11 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
 
             await EnsureColumnsAsync(conn, "DocumentRegistry", [
                 ("WorkspaceMode", "TEXT NOT NULL DEFAULT 'standard'"),
-                ("VocabPrimaryPrefix", "TEXT NULL")
+                ("VocabPrimaryPrefix", "TEXT NULL"),
+                ("SourceCanonicalPath", "TEXT NULL"),
+                ("SourceSha256", "TEXT NULL"),
+                ("SourceFileSizeBytes", "INTEGER NULL"),
+                ("SourceLastWriteTimeUtc", "TEXT NULL")
             ], cancellationToken);
             _initialized = true;
         }
@@ -61,17 +66,22 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
         }
     }
 
+    internal static async Task<HashSet<string>> GetTableColumnsAsync(
+        SqliteConnection conn, string tableName, CancellationToken cancellationToken)
+    {
+        var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var pragmaCmd = conn.CreateCommand();
+        pragmaCmd.CommandText = $"PRAGMA table_info({tableName});";
+        await using var reader = await pragmaCmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            cols.Add(reader.GetString(1));
+        return cols;
+    }
+
     internal static async Task EnsureColumnsAsync(
         SqliteConnection conn, string tableName, IEnumerable<(string Name, string Definition)> columns, CancellationToken cancellationToken)
     {
-        var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await using (var pragmaCmd = conn.CreateCommand())
-        {
-            pragmaCmd.CommandText = $"PRAGMA table_info({tableName});";
-            await using var reader = await pragmaCmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-                existingCols.Add(reader.GetString(1));
-        }
+        var existingCols = await GetTableColumnsAsync(conn, tableName, cancellationToken);
 
         foreach (var (name, def) in columns)
         {

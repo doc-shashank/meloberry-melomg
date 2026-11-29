@@ -37,7 +37,7 @@ public sealed class WorkspaceAndLintTests
                 using var scope = spA.CreateScope();
 
                 var ingest = scope.ServiceProvider.GetRequiredService<IngestPdfHandler>();
-                var res = await ingest.HandleAsync(new IngestPdfCommand(pdfPath, workDir, RetainDatabase: true));
+                var res = await ingest.HandleAsync(new IngestPdfCommand(pdfPath, workDir, RetainDatabase: true, Offline: true));
                 Assert.True(res.IsSuccess);
                 Assert.True(res.Value.RetainDatabase);
                 docId = res.Value.Id;
@@ -96,12 +96,12 @@ public sealed class WorkspaceAndLintTests
 
                 // Refresh with strict high threshold (0.99) drops lower-confidence items
                 var ingestB = scope.ServiceProvider.GetRequiredService<IngestPdfHandler>();
-                var reRes = await ingestB.HandleAsync(new IngestPdfCommand(docId, Refresh: true, ConfidenceThreshold: 0.99));
+                var reRes = await ingestB.HandleAsync(new IngestPdfCommand(docId, Refresh: true, ConfidenceThreshold: 0.99, Offline: true));
                 Assert.True(reRes.IsSuccess);
                 Assert.True(reRes.Value.FigureCount <= reRes.Value.PreviousFigureCount);
 
                 // Restore figures by refreshing at 0.35
-                var restoreRes = await ingestB.HandleAsync(new IngestPdfCommand(docId, Refresh: true, ConfidenceThreshold: 0.35));
+                var restoreRes = await ingestB.HandleAsync(new IngestPdfCommand(docId, Refresh: true, ConfidenceThreshold: 0.35, Offline: true));
                 Assert.True(restoreRes.IsSuccess);
                 Assert.True(restoreRes.Value.FigureCount >= 3);
 

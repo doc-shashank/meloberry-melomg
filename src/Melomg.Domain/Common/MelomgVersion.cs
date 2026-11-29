@@ -4,6 +4,13 @@ namespace Melomg.Domain.Common;
 
 public static class MelomgVersion
 {
+    public static IReadOnlyList<string> Capabilities { get; } =
+    [
+        "extract.naturalQuery",
+        "extract.dedupPdf",
+        "prime.agentsMd"
+    ];
+
     public static string Current => Resolve(typeof(MelomgVersion).Assembly);
 
     public static string Resolve(Assembly assembly)

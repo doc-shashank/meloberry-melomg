@@ -15,10 +15,13 @@ public sealed class PdfDocument
         string id, string title, string sourcePdfPath, string storedPdfPath, string sha256Hash,
         string workingDirectory, string modelName, double confidenceThreshold, DateTimeOffset ingestedAtUtc,
         string? activeFigureId, WorkspaceMode mode, bool retainDatabase,
-        List<PdfPageInfo> pages, List<DocumentFigure> figures, List<string> scannedVocabPrefixes)
+        List<PdfPageInfo> pages, List<DocumentFigure> figures, List<string> scannedVocabPrefixes,
+        string sourceCanonicalPath, string sourceSha256, long? sourceFileSizeBytes, DateTimeOffset? sourceLastWriteTimeUtc)
     {
         Id = id; Title = title; SourcePdfPath = sourcePdfPath; StoredPdfPath = storedPdfPath;
-        Sha256Hash = sha256Hash; WorkingDirectory = workingDirectory; ModelName = modelName;
+        Sha256Hash = sha256Hash; SourceCanonicalPath = sourceCanonicalPath; SourceSha256 = sourceSha256;
+        SourceFileSizeBytes = sourceFileSizeBytes; SourceLastWriteTimeUtc = sourceLastWriteTimeUtc;
+        WorkingDirectory = workingDirectory; ModelName = modelName;
         ConfidenceThreshold = confidenceThreshold; IngestedAtUtc = ingestedAtUtc;
         ActiveFigureId = activeFigureId; Mode = mode;
         RetainDatabase = mode == WorkspaceMode.Project || retainDatabase;
@@ -29,8 +32,12 @@ public sealed class PdfDocument
     public string Id { get; private set; }
     public string Title { get; private set; }
     public string SourcePdfPath { get; private set; }
+    public string SourceCanonicalPath { get; private set; }
     public string StoredPdfPath { get; private set; }
     public string Sha256Hash { get; private set; }
+    public string SourceSha256 { get; private set; }
+    public long? SourceFileSizeBytes { get; private set; }
+    public DateTimeOffset? SourceLastWriteTimeUtc { get; private set; }
     public int PageCount => _pages.Count;
     public string WorkingDirectory { get; private set; }
     public string ModelName { get; private set; }
@@ -47,7 +54,9 @@ public sealed class PdfDocument
         string id, string title, string sourcePdfPath, string storedPdfPath, string sha256Hash,
         string workingDirectory, string modelName, double confidenceThreshold, DateTimeOffset ingestedAtUtc,
         IReadOnlyList<PdfPageInfo> pages, WorkspaceMode mode = WorkspaceMode.Standard, bool retainDatabase = false,
-        IEnumerable<string>? scannedVocabPrefixes = null)
+        IEnumerable<string>? scannedVocabPrefixes = null,
+        string? sourceCanonicalPath = null, string? sourceSha256 = null,
+        long? sourceFileSizeBytes = null, DateTimeOffset? sourceLastWriteTimeUtc = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePdfPath);
@@ -64,11 +73,17 @@ public sealed class PdfDocument
         if (pages.Count == 0)
             return DocumentErrors.InvalidPdfFormat(sourcePdfPath, "Document contains 0 pages.");
 
+        string trimmedSource = sourcePdfPath.Trim();
+        string trimmedSha = sha256Hash.Trim();
+        string resolvedCanonical = string.IsNullOrWhiteSpace(sourceCanonicalPath) ? trimmedSource : sourceCanonicalPath.Trim();
+        string resolvedSourceSha = string.IsNullOrWhiteSpace(sourceSha256) ? trimmedSha : sourceSha256.Trim();
+
         return new PdfDocument(
-            id.Trim(), title.Trim(), sourcePdfPath.Trim(), storedPdfPath.Trim(), sha256Hash.Trim(),
+            id.Trim(), title.Trim(), trimmedSource, storedPdfPath.Trim(), trimmedSha,
             workingDirectory.Trim(), modelName.Trim(), Math.Round(confidenceThreshold, 4), ingestedAtUtc,
             null, mode, retainDatabase, pages.OrderBy(p => p.PageNumber).ToList(), [],
-            scannedVocabPrefixes?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList() ?? []);
+            scannedVocabPrefixes?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList() ?? [],
+            resolvedCanonical, resolvedSourceSha, sourceFileSizeBytes, sourceLastWriteTimeUtc);
     }
 
     public static PdfDocument Rehydrate(
@@ -76,18 +91,24 @@ public sealed class PdfDocument
         string workingDirectory, string modelName, double confidenceThreshold, DateTimeOffset ingestedAtUtc,
         string? activeFigureId, IEnumerable<PdfPageInfo> pages, IEnumerable<DocumentFigure> figures,
         WorkspaceMode mode = WorkspaceMode.Standard, bool retainDatabase = false,
-        IEnumerable<string>? scannedVocabPrefixes = null)
+        IEnumerable<string>? scannedVocabPrefixes = null,
+        string? sourceCanonicalPath = null, string? sourceSha256 = null,
+        long? sourceFileSizeBytes = null, DateTimeOffset? sourceLastWriteTimeUtc = null)
     {
         var figureList = figures.ToList();
         IndexedListReorderer.SortInPlace(figureList);
         for (int i = 0; i < figureList.Count; i++)
             figureList[i].SetIndexInternal(i + 1);
 
+        string resolvedCanonical = string.IsNullOrWhiteSpace(sourceCanonicalPath) ? sourcePdfPath : sourceCanonicalPath.Trim();
+        string resolvedSourceSha = string.IsNullOrWhiteSpace(sourceSha256) ? sha256Hash : sourceSha256.Trim();
+
         var doc = new PdfDocument(
             id, title, sourcePdfPath, storedPdfPath, sha256Hash, workingDirectory, modelName,
             confidenceThreshold, ingestedAtUtc, activeFigureId, mode, retainDatabase,
             pages.OrderBy(p => p.PageNumber).ToList(), figureList,
-            scannedVocabPrefixes?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList() ?? []);
+            scannedVocabPrefixes?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList() ?? [],
+            resolvedCanonical, resolvedSourceSha, sourceFileSizeBytes, sourceLastWriteTimeUtc);
         doc.RecalculatePageFigureIndices();
         return doc;
     }
@@ -140,13 +161,27 @@ public sealed class PdfDocument
         return figure;
     }
 
-    public Result RefreshDocumentSnapshot(string sha256Hash, IReadOnlyList<PdfPageInfo> pages, DateTimeOffset refreshedAtUtc)
+    public Result RefreshDocumentSnapshot(
+        string sha256Hash,
+        IReadOnlyList<PdfPageInfo> pages,
+        DateTimeOffset refreshedAtUtc,
+        string? sourceCanonicalPath = null,
+        long? sourceFileSizeBytes = null,
+        DateTimeOffset? sourceLastWriteTimeUtc = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sha256Hash);
         if (pages.Count == 0)
             return DocumentErrors.InvalidPdfFormat(StoredPdfPath, "Document contains 0 pages.");
 
-        Sha256Hash = sha256Hash.Trim();
+        string trimmedSha = sha256Hash.Trim();
+        Sha256Hash = trimmedSha;
+        SourceSha256 = trimmedSha;
+        if (!string.IsNullOrWhiteSpace(sourceCanonicalPath))
+            SourceCanonicalPath = sourceCanonicalPath.Trim();
+        if (sourceFileSizeBytes.HasValue)
+            SourceFileSizeBytes = sourceFileSizeBytes;
+        if (sourceLastWriteTimeUtc.HasValue)
+            SourceLastWriteTimeUtc = sourceLastWriteTimeUtc;
         IngestedAtUtc = refreshedAtUtc;
         _pages.Clear();
         _pages.AddRange(pages.OrderBy(p => p.PageNumber));
@@ -209,9 +244,9 @@ public sealed class PdfDocument
     public DocumentFigure? FindFigureByIndex(int oneBasedIndex) =>
         _figures.FirstOrDefault(f => f.Index == oneBasedIndex);
 
-    public (IReadOnlyList<DocumentFigure> Matches, bool IsSubPanelExpansion) FindFiguresByNumber(string rawNumber)
+    public (IReadOnlyList<DocumentFigure> Matches, bool IsSubPanelExpansion) FindFiguresByNumber(string rawNumber, bool literal = false)
     {
-        string norm = FigureNumberNormalizer.NormalizeLookupNumber(rawNumber);
+        string norm = FigureNumberNormalizer.NormalizeLookupNumber(rawNumber, stripVisualPrefix: !literal);
         if (string.IsNullOrEmpty(norm))
             return ([], false);
 

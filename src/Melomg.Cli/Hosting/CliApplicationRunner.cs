@@ -89,8 +89,7 @@ public static class CliApplicationRunner
         CancellationToken cancellationToken = default)
     {
         var dispatcher = provider.GetRequiredService<CommandDispatcher>();
-        var tokens = CommandTokenizer.FromArgs(args);
-        return await dispatcher.ExecuteAsync(tokens, console, cancellationToken);
+        return await dispatcher.ExecuteAsync(args, console, cancellationToken);
     }
 
     private static string? ExtractAppDataArg(string[] args)

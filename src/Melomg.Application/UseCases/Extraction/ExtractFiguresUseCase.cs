@@ -161,7 +161,8 @@ public sealed record ExtractFiguresResponse(
     int CleanedOverlayCount = 0,
     bool RetainedDatabase = true,
     DocumentVocabularyDto? Vocab = null,
-    string? ManifestPath = null);
+    string? ManifestPath = null,
+    bool? ReusedExisting = null);
 
 public sealed class ExtractFiguresHandler(
     AddressResolver resolver,
@@ -273,6 +274,32 @@ public sealed class ExtractFiguresHandler(
             return new Error("Cli.InvalidArgs", "One-shot PDF extraction requires figure number(s) (e.g. '2.1') or 'all'.", ErrorType.Validation, Hint: "Pass figure number(s) after the PDF path or run 'melomg ingest <pdf>' first.");
 
         string fullPdfPath = Path.GetFullPath(pdfTarget);
+
+        // extract.dedupPdf: When --retain-db receives a .pdf, scan existing Doc_* stores for an exact SHA-256
+        // (or canonical path + size/mtime) match and reuse automatically without re-ingesting.
+        if (command.RetainDatabase && string.IsNullOrWhiteSpace(command.ModelPath))
+        {
+            var identityRes = await pdfEngine.ComputeSourcePdfIdentityAsync(fullPdfPath, cancellationToken);
+            if (!identityRes.IsSuccess)
+                return identityRes.Error!;
+
+            var identity = identityRes.Value;
+            var existingMatch = await repository.FindDocumentBySourcePdfAsync(
+                identity.CanonicalPath,
+                identity.Sha256,
+                identity.FileSizeBytes,
+                identity.LastWriteTimeUtc,
+                cancellationToken);
+
+            if (existingMatch is not null &&
+                workingDirectoryProvider.FileExists(existingMatch.Document.StoredPdfPath) &&
+                (!command.ConfidenceThreshold.HasValue ||
+                 Math.Abs(existingMatch.Document.ConfidenceThreshold - command.ConfidenceThreshold.Value) < 0.0001))
+            {
+                return await ExtractFromExistingDocumentAsync(existingMatch, command, options, reusedExisting: true, cancellationToken);
+            }
+        }
+
         var analysisResult = await ModelResolutionHelper.PrepareAndAnalyzePdfAsync(
             fullPdfPath, command.ModelPath, command.ConfidenceThreshold, command.Offline,
             runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
@@ -290,7 +317,9 @@ public sealed class ExtractFiguresHandler(
             var docResult = PdfDocument.Create(
                 docId, analysis.SuggestedTitle, fullPdfPath, fullPdfPath, analysis.Sha256Hash, tempWorkspace,
                 analysis.ModelUsed.ModelName, analysis.EffectiveConfidenceThreshold, TimeProvider.System.GetUtcNow(),
-                analysis.Pages, WorkspaceMode.Standard, command.RetainDatabase, analysis.ScannedVocabPrefixes);
+                analysis.Pages, WorkspaceMode.Standard, command.RetainDatabase, analysis.ScannedVocabPrefixes,
+                analysis.SourceCanonicalPath ?? fullPdfPath, analysis.Sha256Hash,
+                analysis.SourceFileSizeBytes, analysis.SourceLastWriteTimeUtc);
             if (!docResult.IsSuccess) return docResult.Error!;
 
             var document = docResult.Value;
@@ -350,5 +379,54 @@ public sealed class ExtractFiguresHandler(
                 catch { }
             }
         }
+    }
+
+    private async Task<Result<ExtractFiguresResponse>> ExtractFromExistingDocumentAsync(
+        DocumentLookupContext lookup,
+        ExtractFiguresCommand command,
+        ExtractionOptions options,
+        bool reusedExisting,
+        CancellationToken cancellationToken)
+    {
+        var document = lookup.Document;
+        var selRes = AddressResolver.ResolveSelectors(document, command.Selectors!);
+        if (!selRes.IsSuccess) return selRes.Error!;
+
+        var targets = selRes.Value;
+        if (targets.Count == 0)
+            return FigureErrors.NoFiguresMatch(string.Join(",", command.Selectors!));
+
+        string outDir = string.IsNullOrWhiteSpace(command.OutputDirectory)
+            ? Path.Combine(lookup.StorageDirectory, "figures")
+            : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
+
+        var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);
+        if (!extractResult.IsSuccess) return extractResult.Error!;
+
+        var artifacts = extractResult.Value;
+        for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
+            targets[i].RecordExtraction(artifacts[i].OutputImagePath);
+
+        if (targets.Count == 1) document.ActivateFigure(targets[0].Id);
+        if (command.RetainDatabase && !document.RetainDatabase) document.EnableDatabaseRetention();
+
+        await repository.SaveDocumentAsync(document, cancellationToken);
+
+        string? manifestPath = null;
+        if (options.EmitManifest)
+        {
+            var manRes = await figureExtractor.WriteManifestAsync(document, artifacts, outDir, cancellationToken);
+            if (!manRes.IsSuccess) return manRes.Error!;
+            manifestPath = manRes.Value;
+        }
+
+        int cleanedOverlays = !command.KeepOverlay ? QaOverlayManifestHelper.Cleanup(lookup.StorageDirectory) : 0;
+
+        return new ExtractFiguresResponse(
+            document.Id, outDir, options.Format, options.Dpi, options.PaddingPx, options.Quality,
+            options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "windows-pdf",
+            artifacts.Count, command.Quiet ? null : artifacts, cleanedOverlays, RetainedDatabase: true,
+            DocumentVocabularyDto.FromDomain(document.Vocabulary), manifestPath,
+            ReusedExisting: reusedExisting ? true : null);
     }
 }

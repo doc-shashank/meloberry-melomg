@@ -92,6 +92,4 @@ public sealed record FigureLabelMask(
         string hex = TryNormalizeColorHex(colorHex, out var valid) ? valid : DefaultSolidColorHex;
         return (Convert.ToByte(hex.Substring(1, 2), 16), Convert.ToByte(hex.Substring(3, 2), 16), Convert.ToByte(hex.Substring(5, 2), 16));
     }
-
-    public (byte R, byte G, byte B) GetRgbOrDefault() => ParseRgbOrDefault(ColorHex);
 }

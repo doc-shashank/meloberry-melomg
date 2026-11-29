@@ -18,7 +18,11 @@ public sealed class SqliteDocumentWorkspaceRepository(
         ("RetainDatabase", "INTEGER NOT NULL DEFAULT 0"),
         ("VocabPrimaryPrefix", "TEXT NULL"),
         ("VocabPrefixesJson", "TEXT NULL"),
-        ("VocabNumberingStyle", "TEXT NOT NULL DEFAULT 'none'")
+        ("VocabNumberingStyle", "TEXT NOT NULL DEFAULT 'none'"),
+        ("SourceCanonicalPath", "TEXT NULL"),
+        ("SourceSha256", "TEXT NULL"),
+        ("SourceFileSizeBytes", "INTEGER NULL"),
+        ("SourceLastWriteTimeUtc", "TEXT NULL")
     ];
 
     private static readonly (string Name, string Definition)[] FigureOptionalColumns =
@@ -32,12 +36,8 @@ public sealed class SqliteDocumentWorkspaceRepository(
         ("NormalizedNumber", "TEXT NULL")
     ];
 
-    public async Task CreateDocumentAsync(PdfDocument document, CancellationToken cancellationToken = default)
-    {
-        Directory.CreateDirectory(document.WorkingDirectory);
-        Directory.CreateDirectory(Path.Combine(document.WorkingDirectory, "figures"));
-        await SaveDocumentAsync(document, cancellationToken);
-    }
+    public Task CreateDocumentAsync(PdfDocument document, CancellationToken cancellationToken = default) =>
+        SaveDocumentAsync(document, cancellationToken);
 
     public async Task SaveDocumentAsync(PdfDocument document, CancellationToken cancellationToken = default)
     {
@@ -63,8 +63,9 @@ public sealed class SqliteDocumentWorkspaceRepository(
                 INSERT INTO DocumentMeta (
                     Id, Title, SourcePdfPath, StoredPdfPath, Sha256Hash, ModelName, ConfidenceThreshold,
                     IngestedAtUtc, ActiveFigureId, WorkspaceMode, RetainDatabase,
-                    VocabPrimaryPrefix, VocabPrefixesJson, VocabNumberingStyle
-                ) VALUES ($id, $title, $src, $stored, $sha, $model, $conf, $ts, $active, $mode, $retain, $vp, $vps, $vs);
+                    VocabPrimaryPrefix, VocabPrefixesJson, VocabNumberingStyle,
+                    SourceCanonicalPath, SourceSha256, SourceFileSizeBytes, SourceLastWriteTimeUtc
+                ) VALUES ($id, $title, $src, $stored, $sha, $model, $conf, $ts, $active, $mode, $retain, $vp, $vps, $vs, $canon, $srcSha, $srcSize, $srcMtime);
                 """,
                 cancellationToken,
                 ("$id", document.Id), ("$title", document.Title), ("$src", document.SourcePdfPath),
@@ -75,7 +76,11 @@ public sealed class SqliteDocumentWorkspaceRepository(
                 ("$retain", document.RetainDatabase ? 1 : 0),
                 ("$vp", document.Vocabulary.PrimaryPrefix),
                 ("$vps", JsonSerializer.Serialize(document.Vocabulary.DetectedPrefixes, ModelSettingsJsonContext.Default.IReadOnlyListString)),
-                ("$vs", document.Vocabulary.NumberingStyle));
+                ("$vs", document.Vocabulary.NumberingStyle),
+                ("$canon", document.SourceCanonicalPath),
+                ("$srcSha", document.SourceSha256),
+                ("$srcSize", document.SourceFileSizeBytes),
+                ("$srcMtime", document.SourceLastWriteTimeUtc?.ToString("O")));
 
             foreach (var p in document.Pages)
             {
@@ -244,6 +249,126 @@ public sealed class SqliteDocumentWorkspaceRepository(
         return null;
     }
 
+    public async Task<DocumentLookupContext?> FindDocumentBySourcePdfAsync(
+        string canonicalPath,
+        string? sha256Hash,
+        long? fileSizeBytes,
+        DateTimeOffset? lastWriteTimeUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(canonicalPath) && string.IsNullOrWhiteSpace(sha256Hash))
+            return null;
+
+        await ScanDirectoryForDocumentsAsync(workingDirectoryProvider.GetCurrentDirectory(), cancellationToken);
+        await registry.EnsureInitializedAsync(cancellationToken);
+
+        string normalizedCanon = string.IsNullOrWhiteSpace(canonicalPath)
+            ? string.Empty
+            : PathFileHelpers.ResolveCanonicalFilePath(canonicalPath);
+
+        var candidates = new List<(string DocId, string DbPath, string StorageDir, string? Canon, string? Sha, long? Size, DateTimeOffset? Mtime)>();
+        await using (var conn = registry.OpenSettingsConnection())
+        {
+            await conn.OpenAsync(cancellationToken);
+            await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText =
+                """
+                SELECT DocumentId, DbPath, StorageDirectory, SourceCanonicalPath, SourceSha256, SourceFileSizeBytes, SourceLastWriteTimeUtc
+                FROM DocumentRegistry
+                ORDER BY IngestedAtUtc DESC;
+                """;
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                string dbPath = reader.GetString(1);
+                if (!File.Exists(dbPath))
+                    continue;
+
+                DateTimeOffset? mtime = null;
+                if (!reader.IsDBNull(6) &&
+                    DateTimeOffset.TryParse(reader.GetString(6), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedDt))
+                {
+                    mtime = parsedDt;
+                }
+
+                candidates.Add((
+                    reader.GetString(0),
+                    dbPath,
+                    reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetInt64(5),
+                    mtime));
+            }
+        }
+
+        // 1. Exact SHA-256 match (highest fidelity)
+        if (!string.IsNullOrWhiteSpace(sha256Hash))
+        {
+            foreach (var c in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(c.Sha) &&
+                    string.Equals(c.Sha, sha256Hash, StringComparison.OrdinalIgnoreCase))
+                {
+                    var doc = await LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
+                    if (doc is not null && workingDirectoryProvider.FileExists(doc.StoredPdfPath))
+                        return new DocumentLookupContext(doc, c.StorageDir, c.DbPath);
+                }
+            }
+        }
+
+        // 2. Canonical path + size/mtime match (only when SHA-256 is unavailable on either side)
+        if (!string.IsNullOrWhiteSpace(normalizedCanon) && fileSizeBytes.HasValue && lastWriteTimeUtc.HasValue)
+        {
+            foreach (var c in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(sha256Hash) && !string.IsNullOrWhiteSpace(c.Sha))
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(c.Canon) &&
+                    string.Equals(PathFileHelpers.ResolveCanonicalFilePath(c.Canon), normalizedCanon, StringComparison.OrdinalIgnoreCase) &&
+                    c.Size.HasValue && c.Size.Value == fileSizeBytes.Value &&
+                    c.Mtime.HasValue && Math.Abs((c.Mtime.Value - lastWriteTimeUtc.Value).TotalSeconds) <= 1.0)
+                {
+                    var doc = await LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
+                    if (doc is not null && workingDirectoryProvider.FileExists(doc.StoredPdfPath))
+                        return new DocumentLookupContext(doc, c.StorageDir, c.DbPath);
+                }
+            }
+        }
+
+        // 3. Fallback for pre-2.3.0 registry entries whose SourceSha256/SourceCanonicalPath have not yet been backfilled
+        foreach (var c in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(c.Sha) || !string.IsNullOrWhiteSpace(c.Canon))
+                continue;
+
+            var doc = await LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
+            if (doc is null) continue;
+
+            await RegisterDocumentAsync(doc, c.DbPath, cancellationToken);
+
+            bool shaMatch = !string.IsNullOrWhiteSpace(sha256Hash) &&
+                            string.Equals(doc.SourceSha256, sha256Hash, StringComparison.OrdinalIgnoreCase);
+            bool hasConflictingSha = !string.IsNullOrWhiteSpace(sha256Hash) &&
+                                     !string.IsNullOrWhiteSpace(doc.SourceSha256) &&
+                                     !shaMatch;
+            bool pathMetaMatch = !hasConflictingSha &&
+                                 !string.IsNullOrWhiteSpace(normalizedCanon) &&
+                                 fileSizeBytes.HasValue && lastWriteTimeUtc.HasValue &&
+                                 string.Equals(PathFileHelpers.ResolveCanonicalFilePath(doc.SourceCanonicalPath), normalizedCanon, StringComparison.OrdinalIgnoreCase) &&
+                                 doc.SourceFileSizeBytes == fileSizeBytes &&
+                                 doc.SourceLastWriteTimeUtc.HasValue &&
+                                 Math.Abs((doc.SourceLastWriteTimeUtc.Value - lastWriteTimeUtc.Value).TotalSeconds) <= 1.0;
+
+            if ((shaMatch || pathMetaMatch) && workingDirectoryProvider.FileExists(doc.StoredPdfPath))
+                return new DocumentLookupContext(doc, c.StorageDir, c.DbPath);
+        }
+
+        return null;
+    }
+
     public async Task DeleteDocumentAsync(string documentId, CancellationToken cancellationToken = default)
     {
         var lookup = await FindDocumentAsync(documentId, cancellationToken);
@@ -370,18 +495,7 @@ public sealed class SqliteDocumentWorkspaceRepository(
             throw new IOException($"Failed to delete workspace database '{filePath}': {lastError?.Message}", lastError);
     }
 
-    private static void TryDeleteFileSilent(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.SetAttributes(path, FileAttributes.Normal);
-                File.Delete(path);
-            }
-        }
-        catch { }
-    }
+    private static void TryDeleteFileSilent(string path) => PathFileHelpers.TryDeleteFileSilent(path);
 
     private static void TryDeleteEmptyDirectorySilent(string path)
     {
@@ -523,15 +637,18 @@ public sealed class SqliteDocumentWorkspaceRepository(
             conn, tx,
             """
             INSERT INTO DocumentRegistry (
-                DocumentId, Title, PageCount, FigureCount, ModelName, ConfidenceThreshold, DbPath, StorageDirectory, IngestedAtUtc, WorkspaceMode, VocabPrimaryPrefix
+                DocumentId, Title, PageCount, FigureCount, ModelName, ConfidenceThreshold, DbPath, StorageDirectory, IngestedAtUtc, WorkspaceMode, VocabPrimaryPrefix,
+                SourceCanonicalPath, SourceSha256, SourceFileSizeBytes, SourceLastWriteTimeUtc
             )
-            VALUES ($id, $title, $pages, $figs, $model, $conf, $db, $dir, $ts, $mode, $vp)
+            VALUES ($id, $title, $pages, $figs, $model, $conf, $db, $dir, $ts, $mode, $vp, $canon, $srcSha, $srcSize, $srcMtime)
             ON CONFLICT(DocumentId) DO UPDATE SET
                 Title = excluded.Title, PageCount = excluded.PageCount, FigureCount = excluded.FigureCount,
                 ModelName = excluded.ModelName, ConfidenceThreshold = excluded.ConfidenceThreshold,
                 DbPath = excluded.DbPath, StorageDirectory = excluded.StorageDirectory,
                 IngestedAtUtc = excluded.IngestedAtUtc, WorkspaceMode = excluded.WorkspaceMode,
-                VocabPrimaryPrefix = excluded.VocabPrimaryPrefix;
+                VocabPrimaryPrefix = excluded.VocabPrimaryPrefix,
+                SourceCanonicalPath = excluded.SourceCanonicalPath, SourceSha256 = excluded.SourceSha256,
+                SourceFileSizeBytes = excluded.SourceFileSizeBytes, SourceLastWriteTimeUtc = excluded.SourceLastWriteTimeUtc;
             """,
             cancellationToken,
             ("$id", document.Id), ("$title", document.Title), ("$pages", document.PageCount),
@@ -539,7 +656,11 @@ public sealed class SqliteDocumentWorkspaceRepository(
             ("$conf", document.ConfidenceThreshold), ("$db", dbPath), ("$dir", document.WorkingDirectory),
             ("$ts", document.IngestedAtUtc.ToString("O")),
             ("$mode", document.Mode == WorkspaceMode.Project ? "project" : "standard"),
-            ("$vp", document.Vocabulary.PrimaryPrefix));
+            ("$vp", document.Vocabulary.PrimaryPrefix),
+            ("$canon", document.SourceCanonicalPath),
+            ("$srcSha", document.SourceSha256),
+            ("$srcSize", document.SourceFileSizeBytes),
+            ("$srcMtime", document.SourceLastWriteTimeUtc?.ToString("O")));
 
         await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
             conn, tx, "DELETE FROM FigureEntityIndex WHERE DocumentId = $docId;", cancellationToken, ("$docId", document.Id));
@@ -574,9 +695,9 @@ public sealed class SqliteDocumentWorkspaceRepository(
             }
             if (!tables.Contains("DocumentMeta")) return null;
 
-            var metaCols = await GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
+            var metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
             var figCols = tables.Contains("DocumentFigures")
-                ? await GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken)
+                ? await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             bool missingMeta = MetaOptionalColumns.Any(c => !metaCols.Contains(c.Name));
@@ -587,9 +708,9 @@ public sealed class SqliteDocumentWorkspaceRepository(
                 try
                 {
                     await EnsureColumnsAsyncCompat(conn, cancellationToken);
-                    metaCols = await GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
+                    metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
                     if (tables.Contains("DocumentFigures"))
-                        figCols = await GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken);
+                        figCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken);
                 }
                 catch (SqliteException)
                 {
@@ -603,18 +724,6 @@ public sealed class SqliteDocumentWorkspaceRepository(
         {
             return null;
         }
-    }
-
-    private static async Task<HashSet<string>> GetTableColumnsAsync(
-        SqliteConnection conn, string tableName, CancellationToken cancellationToken)
-    {
-        var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await using var pragmaCmd = conn.CreateCommand();
-        pragmaCmd.CommandText = $"PRAGMA table_info({tableName});";
-        await using var reader = await pragmaCmd.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-            cols.Add(reader.GetString(1));
-        return cols;
     }
 
     private static async Task<PdfDocument?> LoadDocumentFromOpenConnectionAsync(
@@ -632,6 +741,10 @@ public sealed class SqliteDocumentWorkspaceRepository(
         WorkspaceMode workspaceMode;
         bool retainDatabase;
         List<string> scannedVocabPrefixes = [];
+        string? sourceCanonicalPath = null;
+        string? sourceSha256 = null;
+        long? sourceFileSizeBytes = null;
+        DateTimeOffset? sourceLastWriteTimeUtc = null;
 
         static string ColExpr(HashSet<string> cols, string colName) => cols.Contains(colName) ? colName : "NULL";
 
@@ -644,7 +757,11 @@ public sealed class SqliteDocumentWorkspaceRepository(
                        {ColExpr(metaCols, "WorkspaceMode")},
                        {ColExpr(metaCols, "RetainDatabase")},
                        {ColExpr(metaCols, "VocabPrimaryPrefix")},
-                       {ColExpr(metaCols, "VocabPrefixesJson")}
+                       {ColExpr(metaCols, "VocabPrefixesJson")},
+                       {ColExpr(metaCols, "SourceCanonicalPath")},
+                       {ColExpr(metaCols, "SourceSha256")},
+                       {ColExpr(metaCols, "SourceFileSizeBytes")},
+                       {ColExpr(metaCols, "SourceLastWriteTimeUtc")}
                 FROM DocumentMeta LIMIT 1;
                 """;
             await using var reader = await metaCmd.ExecuteReaderAsync(cancellationToken);
@@ -684,6 +801,15 @@ public sealed class SqliteDocumentWorkspaceRepository(
             }
             if (scannedVocabPrefixes.Count == 0 && !reader.IsDBNull(11) && !string.IsNullOrWhiteSpace(reader.GetString(11)))
                 scannedVocabPrefixes.Add(reader.GetString(11));
+
+            sourceCanonicalPath = reader.IsDBNull(13) ? null : reader.GetString(13);
+            sourceSha256 = reader.IsDBNull(14) ? null : reader.GetString(14);
+            sourceFileSizeBytes = reader.IsDBNull(15) ? null : reader.GetInt64(15);
+            if (!reader.IsDBNull(16) &&
+                DateTimeOffset.TryParse(reader.GetString(16), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedMtime))
+            {
+                sourceLastWriteTimeUtc = parsedMtime;
+            }
         }
 
         var pages = new List<PdfPageInfo>();
@@ -762,7 +888,8 @@ public sealed class SqliteDocumentWorkspaceRepository(
 
         return PdfDocument.Rehydrate(
             id, title, sourcePdf, storedPdf, sha256, storageDirectory, modelName, conf,
-            ingestedAt, activeFigId, pages, figures, workspaceMode, retainDatabase, scannedVocabPrefixes);
+            ingestedAt, activeFigId, pages, figures, workspaceMode, retainDatabase, scannedVocabPrefixes,
+            sourceCanonicalPath, sourceSha256, sourceFileSizeBytes, sourceLastWriteTimeUtc);
     }
 
     private static SqliteConnection OpenWorkspaceConnection(string dbPath) =>
@@ -784,7 +911,8 @@ public sealed class SqliteDocumentWorkspaceRepository(
                 Sha256Hash TEXT NOT NULL, ModelName TEXT NOT NULL, ConfidenceThreshold REAL NOT NULL,
                 IngestedAtUtc TEXT NOT NULL, ActiveFigureId TEXT NULL,
                 WorkspaceMode TEXT NOT NULL DEFAULT 'standard', RetainDatabase INTEGER NOT NULL DEFAULT 0,
-                VocabPrimaryPrefix TEXT NULL, VocabPrefixesJson TEXT NULL, VocabNumberingStyle TEXT NOT NULL DEFAULT 'none'
+                VocabPrimaryPrefix TEXT NULL, VocabPrefixesJson TEXT NULL, VocabNumberingStyle TEXT NOT NULL DEFAULT 'none',
+                SourceCanonicalPath TEXT NULL, SourceSha256 TEXT NULL, SourceFileSizeBytes INTEGER NULL, SourceLastWriteTimeUtc TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS DocumentPages (
                 PageNumber INTEGER PRIMARY KEY, WidthPts REAL NOT NULL, HeightPts REAL NOT NULL, RotationDegrees INTEGER NOT NULL

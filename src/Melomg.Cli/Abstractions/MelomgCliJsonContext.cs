@@ -22,6 +22,8 @@ internal sealed record CliJsonErrorEnvelope(bool Success, CliJsonErrorBody Error
 
 internal sealed record PrimePayload(string Tool, string Version, string Grammar);
 
+internal sealed record PrimeAgentsMdPayload(string Guide, int ApproximateTokens);
+
 internal sealed record SpecTopicItem(string Topic, string Summary);
 
 internal sealed record SpecEntryPayload(string Topic, string Content);
@@ -30,13 +32,17 @@ internal sealed record SpecResponse(
     IReadOnlyList<SpecTopicItem>? Topics = null,
     IReadOnlyList<SpecEntryPayload>? Specs = null);
 
-internal sealed record VersionPayload(string Tool, string Version, string Runtime, string Os);
+internal sealed record VersionPayload(
+    string Tool,
+    string Version,
+    string Runtime,
+    string Os,
+    IReadOnlyList<string> Capabilities);
 
 internal sealed record CommandHelpPayload(
     string Verb,
     string Usage,
     string Description,
-    string? DetailedNotes = null,
     IReadOnlyList<string>? Examples = null);
 
 internal sealed record BatchOpResultItem(int Index, string Op, string? Id, bool Success);
@@ -71,6 +77,7 @@ internal sealed record AddFigureJsonInput(
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(CliJsonErrorEnvelope))]
 [JsonSerializable(typeof(CliJsonEnvelope<PrimePayload>))]
+[JsonSerializable(typeof(CliJsonEnvelope<PrimeAgentsMdPayload>))]
 [JsonSerializable(typeof(CliJsonEnvelope<SpecResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<VersionPayload>))]
 [JsonSerializable(typeof(CliJsonEnvelope<CommandHelpPayload>))]
@@ -86,7 +93,6 @@ internal sealed record AddFigureJsonInput(
 [JsonSerializable(typeof(CliJsonEnvelope<LintReportResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<AddManualFigureResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<PatchTargetResponse>))]
-[JsonSerializable(typeof(CliJsonEnvelope<FigureDetailResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<ListFigureMasksResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<AddFigureMaskResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<AutoMaskFigureLabelsResponse>))]

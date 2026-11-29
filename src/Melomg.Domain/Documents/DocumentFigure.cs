@@ -158,17 +158,6 @@ public sealed class DocumentFigure : IIndexedEntity
         return Result.Success();
     }
 
-    public Result SetCaptionBoundingBox(BoundingBox? captionBox, PdfPageInfo page)
-    {
-        if (captionBox is not null)
-        {
-            var check = captionBox.ValidateWithinPage(page.WidthPts, page.HeightPts);
-            if (!check.IsSuccess) return check.Error!;
-        }
-        CaptionBoundingBox = captionBox;
-        return Result.Success();
-    }
-
     public Result<FigureLabelMask> AddLabelMask(
         BoundingBox box, PdfPageInfo page, string? labelText = null,
         ObfuscationStyle style = ObfuscationStyle.Solid, string? colorHex = null)

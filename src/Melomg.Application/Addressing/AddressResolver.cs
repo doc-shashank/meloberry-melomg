@@ -4,6 +4,7 @@ using Melomg.Application.Abstractions;
 using Melomg.Domain.Common;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Errors;
+using Melomg.Domain.Extraction;
 
 namespace Melomg.Application.Addressing;
 
@@ -22,7 +23,8 @@ public sealed record ParsedAddress(
     string? DocumentId,
     string? FigureId,
     string? RawNumber,
-    int? IndexOrPage);
+    int? IndexOrPage,
+    bool IsLiteralNumber = false);
 
 public sealed record ResolvedTarget(
     DocumentLookupContext DocumentContext,
@@ -56,28 +58,19 @@ public sealed partial class AddressResolver(IDocumentWorkspaceRepository reposit
         if (string.IsNullOrWhiteSpace(fragment))
             return FigureErrors.InvalidAddress(addr, "Fragment after '#' cannot be empty.");
 
-        var idxMatch = FigureIndexFragmentRegex().Match(fragment);
-        if (idxMatch.Success)
+        var parsedSel = FigureQueryParser.ParseSelector(fragment);
+        if (!parsedSel.IsSuccess)
+            return parsedSel.Error!;
+
+        var sel = parsedSel.Value;
+        return sel.Kind switch
         {
-            if (!int.TryParse(idxMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int figIdx) || figIdx < 1)
-                return IndexErrors.OutOfIndexBounds(figIdx, 1, int.MaxValue);
-            return new ParsedAddress(AddressKind.FigureIndex, addr, docId, null, null, figIdx);
-        }
-
-        var pageMatch = PageFragmentRegex().Match(fragment);
-        if (pageMatch.Success)
-        {
-            if (!int.TryParse(pageMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int pageNum) || pageNum < 1)
-                return FigureErrors.InvalidAddress(addr, "Page selector '#p<n>' must be a positive 1-based page number.");
-            return new ParsedAddress(AddressKind.Page, addr, docId, null, null, pageNum);
-        }
-
-        bool hasLiteralPrefix = fragment.StartsWith("n:", StringComparison.OrdinalIgnoreCase);
-        string rawNum = hasLiteralPrefix ? fragment[2..].Trim() : fragment;
-        if (string.IsNullOrWhiteSpace(rawNum))
-            return FigureErrors.InvalidAddress(addr, "Figure number fragment cannot be empty.");
-
-        return new ParsedAddress(AddressKind.FigureNumber, addr, docId, null, rawNum, null);
+            FigureSelectorKind.FigureIndex => new ParsedAddress(AddressKind.FigureIndex, addr, docId, null, null, sel.IndexOrPage),
+            FigureSelectorKind.Page => new ParsedAddress(AddressKind.Page, addr, docId, null, null, sel.IndexOrPage),
+            FigureSelectorKind.LiteralNumber => new ParsedAddress(AddressKind.FigureNumber, addr, docId, null, sel.Value, null, IsLiteralNumber: true),
+            FigureSelectorKind.Number => new ParsedAddress(AddressKind.FigureNumber, addr, docId, null, sel.Value, null),
+            _ => new ParsedAddress(AddressKind.FigureNumber, addr, docId, null, fragment, null)
+        };
     }
 
     public async Task<Result<DocumentLookupContext>> ResolveDocumentAsync(string documentId, CancellationToken cancellationToken = default)
@@ -122,7 +115,7 @@ public sealed partial class AddressResolver(IDocumentWorkspaceRepository reposit
                 : new FigureOwnerContext(doc, byIdx, docLookup.StorageDirectory, docLookup.DatabasePath);
         }
 
-        var (matches, isSubPanel) = doc.FindFiguresByNumber(parsed.RawNumber!);
+        var (matches, isSubPanel) = doc.FindFiguresByNumber(parsed.RawNumber!, literal: parsed.IsLiteralNumber);
         if (matches.Count == 0)
             return FigureErrors.NumberNotFound(parsed.RawNumber!, doc.Vocabulary, doc.Figures.Select(f => f.FigureNumber ?? string.Empty));
 
@@ -188,7 +181,7 @@ public sealed partial class AddressResolver(IDocumentWorkspaceRepository reposit
 
             case AddressKind.FigureNumber:
             {
-                var (matches, isSubPanel) = doc.FindFiguresByNumber(parsed.RawNumber!);
+                var (matches, isSubPanel) = doc.FindFiguresByNumber(parsed.RawNumber!, literal: parsed.IsLiteralNumber);
                 if (matches.Count == 0)
                     return FigureErrors.NumberNotFound(parsed.RawNumber!, doc.Vocabulary, doc.Figures.Select(f => f.FigureNumber ?? string.Empty));
                 if (matches.Count > 1 && !isSubPanel)
@@ -212,87 +205,84 @@ public sealed partial class AddressResolver(IDocumentWorkspaceRepository reposit
                 selected.Add(fig);
         }
 
-        foreach (var rawToken in selectors)
+        foreach (var token in FigureQueryParser.ExpandAndCoalesceSelectors(selectors))
         {
-            if (string.IsNullOrWhiteSpace(rawToken)) continue;
-            foreach (var part in rawToken.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                string tok = part.Trim();
-                if (tok.StartsWith('#'))
-                    tok = tok[1..].Trim();
+            var parsedRes = FigureQueryParser.ParseSelector(token);
+            if (!parsedRes.IsSuccess)
+                return parsedRes.Error!;
 
-                if (string.Equals(tok, "all", StringComparison.OrdinalIgnoreCase))
+            var parsed = parsedRes.Value;
+            switch (parsed.Kind)
+            {
+                case FigureSelectorKind.All:
                 {
                     if (doc.Figures.Count == 0)
                         return FigureErrors.NoFiguresMatch("all");
                     foreach (var f in doc.Figures) AddUnique(f);
-                    continue;
+                    break;
                 }
 
-                if (tok.StartsWith("Fig_", StringComparison.Ordinal))
+                case FigureSelectorKind.FigureId:
                 {
-                    var byId = doc.FindFigure(tok);
-                    if (byId is null) return FigureErrors.NotFound(tok);
+                    var byId = doc.FindFigure(parsed.Value!);
+                    if (byId is null) return FigureErrors.NotFound(parsed.Value!);
                     AddUnique(byId);
-                    continue;
+                    break;
                 }
 
-                var idxMatch = FigureIndexFragmentRegex().Match(tok);
-                if (idxMatch.Success)
+                case FigureSelectorKind.FigureIndex:
                 {
-                    if (!int.TryParse(idxMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int figIdx) ||
-                        figIdx < 1 || figIdx > doc.Figures.Count)
-                    {
+                    int figIdx = parsed.IndexOrPage!.Value;
+                    if (figIdx < 1 || figIdx > doc.Figures.Count)
                         return IndexErrors.OutOfIndexBounds(figIdx, 1, Math.Max(1, doc.Figures.Count));
-                    }
                     var byIdx = doc.FindFigureByIndex(figIdx);
                     if (byIdx is null) return FigureErrors.NotFound($"{doc.Id}#f{figIdx}");
                     AddUnique(byIdx);
-                    continue;
+                    break;
                 }
 
-                var pageMatch = PageFragmentRegex().Match(tok);
-                if (pageMatch.Success)
+                case FigureSelectorKind.Page:
                 {
-                    if (!int.TryParse(pageMatch.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int pageNum) || pageNum < 1)
-                        return FigureErrors.InvalidAddress(part, "Page selector 'p<n>' must be a positive 1-based page number.");
+                    int pageNum = parsed.IndexOrPage!.Value;
                     if (doc.GetPage(pageNum) is null)
                         return DocumentErrors.InvalidPageNumber(pageNum, doc.PageCount);
                     var pageFigs = doc.Figures.Where(f => f.PageNumber == pageNum).ToList();
                     if (pageFigs.Count == 0)
                         return FigureErrors.NoFiguresMatch($"page {pageNum}");
                     foreach (var pf in pageFigs) AddUnique(pf);
-                    continue;
+                    break;
                 }
 
-                bool isExplicitLiteral = tok.StartsWith("n:", StringComparison.OrdinalIgnoreCase);
-                string rawNum = isExplicitLiteral ? tok[2..].Trim() : tok;
-                if (string.IsNullOrWhiteSpace(rawNum))
-                    return FigureErrors.InvalidAddress(part, "Figure number selector cannot be empty.");
-
-                var (matches, isSubPanel) = doc.FindFiguresByNumber(rawNum);
-                if (matches.Count == 0)
+                case FigureSelectorKind.LiteralNumber:
+                case FigureSelectorKind.Number:
                 {
-                    if (!isExplicitLiteral &&
-                        doc.Vocabulary.NumberedCount == 0 &&
-                        int.TryParse(rawNum, NumberStyles.Integer, CultureInfo.InvariantCulture, out int legacyIdx) &&
-                        legacyIdx >= 1 && legacyIdx <= doc.Figures.Count)
+                    bool isExplicitLiteral = parsed.Kind == FigureSelectorKind.LiteralNumber;
+                    string rawNum = parsed.Value!;
+                    var (matches, isSubPanel) = doc.FindFiguresByNumber(rawNum, literal: isExplicitLiteral);
+                    if (matches.Count == 0)
                     {
-                        var fallback = doc.FindFigureByIndex(legacyIdx);
-                        if (fallback is not null)
+                        if (!isExplicitLiteral &&
+                            doc.Vocabulary.NumberedCount == 0 &&
+                            int.TryParse(rawNum, NumberStyles.Integer, CultureInfo.InvariantCulture, out int legacyIdx) &&
+                            legacyIdx >= 1 && legacyIdx <= doc.Figures.Count)
                         {
-                            AddUnique(fallback);
-                            continue;
+                            var fallback = doc.FindFigureByIndex(legacyIdx);
+                            if (fallback is not null)
+                            {
+                                AddUnique(fallback);
+                                break;
+                            }
                         }
+
+                        return FigureErrors.NumberNotFound(rawNum, doc.Vocabulary, doc.Figures.Select(f => f.FigureNumber ?? string.Empty));
                     }
 
-                    return FigureErrors.NumberNotFound(rawNum, doc.Vocabulary, doc.Figures.Select(f => f.FigureNumber ?? string.Empty));
+                    if (matches.Count > 1 && !isSubPanel)
+                        return FigureErrors.AmbiguousNumber(rawNum, matches.Select(m => $"{doc.Id}#f{m.Index} (p{m.PageNumber})"));
+
+                    foreach (var m in matches) AddUnique(m);
+                    break;
                 }
-
-                if (matches.Count > 1 && !isSubPanel)
-                    return FigureErrors.AmbiguousNumber(rawNum, matches.Select(m => $"{doc.Id}#f{m.Index} (p{m.PageNumber})"));
-
-                foreach (var m in matches) AddUnique(m);
             }
         }
 
@@ -315,10 +305,4 @@ public sealed partial class AddressResolver(IDocumentWorkspaceRepository reposit
 
     [GeneratedRegex(@"^Fig_[A-Za-z0-9_]+$", RegexOptions.Compiled)]
     private static partial Regex EntityFigIdRegex();
-
-    [GeneratedRegex(@"^f(\d+)$", RegexOptions.Compiled)]
-    private static partial Regex FigureIndexFragmentRegex();
-
-    [GeneratedRegex(@"^p(\d+)$", RegexOptions.Compiled)]
-    private static partial Regex PageFragmentRegex();
 }

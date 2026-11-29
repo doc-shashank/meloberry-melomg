@@ -46,7 +46,7 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
 
     private sealed record CachedSessionEntry(
         InferenceSession Session, string ActiveEngine, string InputName,
-        int InputWidth, int InputHeight, IReadOnlyList<string>? CustomClasses, long ModelTicks);
+        int InputWidth, int InputHeight, IReadOnlyList<string>? CustomClasses);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern nint AddDllDirectory(string newDirectory);
@@ -233,7 +233,7 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
             var embeddedClasses = ExtractClassesFromModelMetadata(session.ModelMetadata.CustomMetadataMap);
             var effectiveClasses = embeddedClasses is { Count: > 0 } ? embeddedClasses : (fallbackClasses is { Count: > 0 } ? fallbackClasses : null);
 
-            var created = new CachedSessionEntry(session, activeEngine, inputName, inputW, inputH, effectiveClasses, ticks);
+            var created = new CachedSessionEntry(session, activeEngine, inputName, inputW, inputH, effectiveClasses);
             _sessions[cacheKey] = created;
             return created;
         }

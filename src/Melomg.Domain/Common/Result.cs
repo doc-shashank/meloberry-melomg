@@ -1,6 +1,6 @@
 namespace Melomg.Domain.Common;
 
-public enum ErrorType { Failure, Validation, NotFound, Conflict, Unauthorized, Forbidden }
+public enum ErrorType { Failure, Validation, NotFound, Conflict }
 
 public sealed record Error(string Code, string Description, ErrorType Type, string? Path = null, string? Hint = null);
 

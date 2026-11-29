@@ -289,7 +289,7 @@ public sealed partial class BatchCliCommand : CliCommand
                     string setPath = $"{stepPath}.set";
                     foreach (var p in setObj.EnumerateObject())
                     {
-                        if (p.Name is not ("title" or "bbox" or "caption" or "label" or "num" or "category" or "move"))
+                        if (!CliCommandHelpers.IsAllowedPatchProperty(p.Name))
                             return new Error("Json.ParseError", $"Unrecognized patch property '{p.Name}'.", ErrorType.Validation, Path: $"{setPath}.{p.Name}");
                     }
 
@@ -503,7 +503,7 @@ public sealed partial class BatchCliCommand : CliCommand
         private static bool ValidateOpProperties(JsonElement elem, string op, string stepPath, out string? error)
         {
             error = null;
-            HashSet<string> allowed = op switch
+            HashSet<string>? allowed = op switch
             {
                 "ingest" => ["op", "pdf", "out", "project", "refresh", "offline", "retainDb", "confidence", "model", "title", "quiet", "verbose"],
                 "get" => ["op", "addr", "view", "page", "category", "minConf"],
@@ -514,10 +514,10 @@ public sealed partial class BatchCliCommand : CliCommand
                 "render" => ["op", "addr", "page", "all", "out", "format", "dpi", "quality", "overlay"],
                 "check" => ["op", "addr", "quiet", "verbose"],
                 "rm" => ["op", "addr"],
-                _ => ["op"]
+                _ => null
             };
 
-            if (op is not ("ingest" or "get" or "extract" or "patch" or "add" or "mask" or "render" or "check" or "rm"))
+            if (allowed is null)
             {
                 error = $"Unknown batch op '{op}'.";
                 return false;

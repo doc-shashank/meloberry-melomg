@@ -173,51 +173,48 @@ public sealed partial class HybridOnnxPdfIngestionEngine
         }
     }
 
+    private static bool TryWalkPageParentChain<T>(
+        int startObjId,
+        Dictionary<int, PdfObjectEntry> objects,
+        Func<string, (bool Found, T Value)> selector,
+        out T result)
+    {
+        int currId = startObjId;
+        var visited = new HashSet<int>();
+        while (visited.Add(currId) && objects.TryGetValue(currId, out var obj))
+        {
+            var (found, value) = selector(obj.DictionaryText);
+            if (found)
+            {
+                result = value;
+                return true;
+            }
+
+            var parentMatch = ParentRefRegex().Match(obj.DictionaryText);
+            if (!parentMatch.Success || !int.TryParse(parentMatch.Groups[1].Value, out currId))
+                break;
+        }
+        result = default!;
+        return false;
+    }
+
     private static T? WalkPageParentChain<T>(
         int startObjId,
         Dictionary<int, PdfObjectEntry> objects,
-        Func<string, T?> selector) where T : struct
-    {
-        int currId = startObjId;
-        var visited = new HashSet<int>();
-        while (visited.Add(currId) && objects.TryGetValue(currId, out var obj))
-        {
-            if (selector(obj.DictionaryText) is { } found)
-                return found;
-
-            var parentMatch = ParentRefRegex().Match(obj.DictionaryText);
-            if (!parentMatch.Success || !int.TryParse(parentMatch.Groups[1].Value, out currId))
-                break;
-        }
-        return null;
-    }
-
-    private static T? WalkPageParentChainClass<T>(
-        int startObjId,
-        Dictionary<int, PdfObjectEntry> objects,
-        Func<string, T?> selector) where T : class
-    {
-        int currId = startObjId;
-        var visited = new HashSet<int>();
-        while (visited.Add(currId) && objects.TryGetValue(currId, out var obj))
-        {
-            if (selector(obj.DictionaryText) is { } found)
-                return found;
-
-            var parentMatch = ParentRefRegex().Match(obj.DictionaryText);
-            if (!parentMatch.Success || !int.TryParse(parentMatch.Groups[1].Value, out currId))
-                break;
-        }
-        return null;
-    }
+        Func<string, T?> selector) where T : struct =>
+        TryWalkPageParentChain(startObjId, objects, d => selector(d) is { } v ? (true, v) : (false, default), out var found)
+            ? found
+            : null;
 
     private static double[] ResolvePageVisibleBox(
         int pageObjId,
         Dictionary<int, PdfObjectEntry> objects,
         double[] defaultMediaBox) =>
-        WalkPageParentChainClass(pageObjId, objects, static d => TryParseBoxRegex(d, CropBoxRegex(), out var c) ? c : null)
-        ?? WalkPageParentChainClass(pageObjId, objects, static d => TryParseBoxRegex(d, MediaBoxRegex(), out var m) ? m : null)
-        ?? defaultMediaBox;
+        TryWalkPageParentChain(pageObjId, objects, static d => TryParseBoxRegex(d, CropBoxRegex(), out var c) ? (true, c) : (false, default!), out var crop)
+            ? crop
+            : TryWalkPageParentChain(pageObjId, objects, static d => TryParseBoxRegex(d, MediaBoxRegex(), out var m) ? (true, m) : (false, default!), out var media)
+                ? media
+                : defaultMediaBox;
 
     private static bool TryParseBoxRegex(string dict, Regex regex, out double[] box)
     {
@@ -1219,9 +1216,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine
 
     private static string? FindNearestNonFigureCaption(
         BoundingBox box,
-        IReadOnlyList<ParsedTextSpan> textSpans,
-        double pageW,
-        double pageH)
+        IReadOnlyList<ParsedTextSpan> textSpans)
     {
         string? best = null;
         double bestDist = double.MaxValue;
@@ -1255,8 +1250,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine
             }
         }
 
-        _ = pageW;
-        _ = pageH;
         return best;
     }
 

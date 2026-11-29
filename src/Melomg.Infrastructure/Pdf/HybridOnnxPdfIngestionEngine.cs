@@ -140,6 +140,30 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         return entry;
     }
 
+    public async Task<Result<SourcePdfIdentity>> ComputeSourcePdfIdentityAsync(
+        string pdfPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(pdfPath))
+            return DocumentErrors.PdfFileNotFound(string.Empty);
+
+        string canonical = PathFileHelpers.ResolveCanonicalFilePath(pdfPath);
+        var fi = new FileInfo(canonical);
+        if (!fi.Exists)
+            return DocumentErrors.PdfFileNotFound(canonical);
+
+        await using var fs = new FileStream(canonical, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 65536, useAsync: true);
+        byte[] header = new byte[1024];
+        int headerRead = await fs.ReadAsync(header.AsMemory(0, header.Length), cancellationToken);
+        if (!HasPdfSignature(header.AsSpan(0, headerRead)))
+            return DocumentErrors.InvalidPdfFormat(canonical, "Missing '%PDF-' magic header.");
+
+        fs.Position = 0;
+        byte[] hashBytes = await SHA256.HashDataAsync(fs, cancellationToken);
+        string sha256 = Convert.ToHexStringLower(hashBytes);
+        return new SourcePdfIdentity(canonical, sha256, fi.Length, new DateTimeOffset(fi.LastWriteTimeUtc, TimeSpan.Zero));
+    }
+
     public async Task<Result<PdfIngestionAnalysis>> AnalyzePdfAsync(
         string pdfPath,
         OnnxModelProfile modelProfile,
@@ -292,6 +316,8 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                     : FigureNumberNormalizer.NormalizeLookupNumber(c.FigureNumber))),
             scannedPrefixes);
 
+        string canonicalPath = PathFileHelpers.ResolveCanonicalFilePath(fullPath);
+        var fileInfo = new FileInfo(canonicalPath);
         return new PdfIngestionAnalysis(
             docIndex.SuggestedTitle,
             sha256,
@@ -301,7 +327,10 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             effectiveConfidence,
             actualInferenceEngine,
             vocab,
-            scannedPrefixes);
+            scannedPrefixes,
+            canonicalPath,
+            fileInfo.Exists ? fileInfo.Length : pdfBytes.LongLength,
+            fileInfo.Exists ? new DateTimeOffset(fileInfo.LastWriteTimeUtc, TimeSpan.Zero) : null);
     }
 
     public Task<Result> InitializeWorkspaceAsync(
@@ -459,7 +488,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                 tensor,
                 TensorGridWidth,
                 TensorGridHeight,
-                modelMeta,
                 confidenceThreshold: Math.Min(confidenceThreshold, 0.30),
                 iouThreshold);
 
@@ -676,7 +704,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             var captionBox = anchor?.Box;
 
             // Structural exclusion: discard candidates whose nearest aligned caption belongs to a Table, Box, Equation, or Algorithm
-            if (captionMatch is null && FindNearestNonFigureCaption(trimmedBox, mergedTextSpans, pageW, pageH) is not null)
+            if (captionMatch is null && FindNearestNonFigureCaption(trimmedBox, mergedTextSpans) is not null)
                 continue;
 
             var parsedCap = anchor?.Parsed;
@@ -932,7 +960,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
     }
 
     private sealed record VectorCluster(BoundingBox Box, int ShapeCount, double Confidence, FigureCategory? SuggestedCategory);
-    private sealed record MergedImageGroup(BoundingBox Box, int TileCount);
+    private sealed record MergedImageGroup(BoundingBox Box);
     private sealed record CompositeRegion(BoundingBox Box, double Confidence, FigureCategory Category);
 
     internal static List<ParsedTextSpan> MergeTextSpansOnSameLine(IReadOnlyList<ParsedTextSpan> rawSpans, double maxGapPts = 14.0)
@@ -1017,7 +1045,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         // Ignore running header/footer strips and microscopic artifacts (< 14 pts)
         var valid = placements
             .Where(p => p.Box.Width >= 14 && p.Box.Height >= 14)
-            .Where(p => !IsHeaderOrFooterStrip(p.Box, pageW, pageH))
+            .Where(p => !IsHeaderOrFooterStrip(p.Box, pageH))
             .Where(p => !(p.Box.Width > pageW * 0.94 && p.Box.Height > pageH * 0.94))
             .ToList();
 
@@ -1037,7 +1065,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             double minY = valid[i].Box.Y;
             double maxX = valid[i].Box.Right;
             double maxY = valid[i].Box.Bottom;
-            int tiles = 1;
 
             var q = new Queue<int>();
             q.Enqueue(i);
@@ -1057,14 +1084,13 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                         minY = Math.Min(minY, b.Y);
                         maxX = Math.Max(maxX, b.Right);
                         maxY = Math.Max(maxY, b.Bottom);
-                        tiles++;
                         q.Enqueue(j);
                     }
                 }
             }
 
             var box = new BoundingBox(Math.Round(minX, 2), Math.Round(minY, 2), Math.Round(maxX - minX, 2), Math.Round(maxY - minY, 2));
-            groups.Add(new MergedImageGroup(box, tiles));
+            groups.Add(new MergedImageGroup(box));
         }
 
         return groups;
@@ -1082,7 +1108,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
                 return false;
             if (s.Bounds.Width > pageW * 0.90 && s.Bounds.Height > pageH * 0.90)
                 return false;
-            if (IsHeaderOrFooterStrip(s.Bounds, pageW, pageH))
+            if (IsHeaderOrFooterStrip(s.Bounds, pageH))
                 return false;
             return true;
         }).ToList();
@@ -1323,7 +1349,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         return (composites, consumedImages, consumedVectors);
     }
 
-    private static bool IsHeaderOrFooterStrip(BoundingBox box, double pageW, double pageH)
+    private static bool IsHeaderOrFooterStrip(BoundingBox box, double pageH)
     {
         bool inTopHeader = box.Bottom <= 48 && box.Height <= 46;
         bool inBottomFooter = box.Y >= pageH - 42 && box.Height <= 42;
@@ -2072,12 +2098,10 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
 
     private static byte[] CollectPageContentStream(byte[] pdfBytes, string pageDict, Dictionary<int, PdfObjectEntry> objects)
     {
-        using var ms = new MemoryStream();
-
-        var arrayMatch = Regex.Match(pageDict, @"/Contents\s*\[(.*?)\]", RegexOptions.Singleline);
-        if (arrayMatch.Success)
+        byte[] DecodeRefArray(string refText)
         {
-            foreach (Match r in IndirectRefRegex().Matches(arrayMatch.Groups[1].Value))
+            using var ms = new MemoryStream();
+            foreach (Match r in IndirectRefRegex().Matches(refText))
             {
                 if (int.TryParse(r.Groups[1].Value, out int objId) &&
                     objects.TryGetValue(objId, out var streamObj) &&
@@ -2094,6 +2118,10 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             return ms.ToArray();
         }
 
+        var arrayMatch = Regex.Match(pageDict, @"/Contents\s*\[(.*?)\]", RegexOptions.Singleline);
+        if (arrayMatch.Success)
+            return DecodeRefArray(arrayMatch.Groups[1].Value);
+
         var singleMatch = Regex.Match(pageDict, @"/Contents\s+(\d+)\s+\d+\s+R\b");
         if (singleMatch.Success &&
             int.TryParse(singleMatch.Groups[1].Value, out int singleId) &&
@@ -2107,23 +2135,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
             }
 
             if (singleObj.DictionaryText.TrimStart().StartsWith('['))
-            {
-                foreach (Match r in IndirectRefRegex().Matches(singleObj.DictionaryText))
-                {
-                    if (int.TryParse(r.Groups[1].Value, out int objId) &&
-                        objects.TryGetValue(objId, out var streamObj) &&
-                        streamObj.StreamOffset >= 0 &&
-                        streamObj.StreamLength > 0)
-                    {
-                        var decoded = DecodeStreamPayload(
-                            streamObj.DictionaryText,
-                            new ReadOnlySpan<byte>(pdfBytes, streamObj.StreamOffset, streamObj.StreamLength));
-                        ms.Write(decoded, 0, decoded.Length);
-                        ms.WriteByte((byte)'\n');
-                    }
-                }
-                return ms.ToArray();
-            }
+                return DecodeRefArray(singleObj.DictionaryText);
         }
 
         return [];
@@ -2712,22 +2724,8 @@ public sealed partial class HybridOnnxPdfIngestionEngine(
         return sb.ToString();
     }
 
-    private static bool TryParseMediaBox(string dict, out double[] box)
-    {
-        box = [0, 0, 612, 792];
-        var m = CropBoxRegex().Match(dict);
-        if (!m.Success)
-            m = MediaBoxRegex().Match(dict);
-        if (!m.Success)
-            return false;
-
-        for (int i = 0; i < 4; i++)
-        {
-            if (!double.TryParse(m.Groups[i + 1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out box[i]))
-                return false;
-        }
-        return true;
-    }
+    private static bool TryParseMediaBox(string dict, out double[] box) =>
+        TryParseBoxRegex(dict, CropBoxRegex(), out box) || TryParseBoxRegex(dict, MediaBoxRegex(), out box);
 
     private static bool TryParseIntEntry(string dict, string key, out int value)
     {

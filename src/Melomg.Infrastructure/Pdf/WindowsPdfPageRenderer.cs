@@ -172,7 +172,6 @@ public sealed class WindowsPdfPageRenderer : IPdfPageRenderer
                 throw new InvalidDataException("Invalid BMP header.");
 
             int pixelOffset = BitConverter.ToInt32(bmp, 10);
-            int headerSize = BitConverter.ToInt32(bmp, 14);
             width = BitConverter.ToInt32(bmp, 18);
             int rawHeight = BitConverter.ToInt32(bmp, 22);
             bool topDown = rawHeight < 0;
@@ -217,7 +216,6 @@ public sealed class WindowsPdfPageRenderer : IPdfPageRenderer
                 }
             }
 
-            _ = headerSize;
             return rgb;
         }
 

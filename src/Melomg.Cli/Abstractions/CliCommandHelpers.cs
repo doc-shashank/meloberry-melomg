@@ -101,31 +101,8 @@ internal static class CliCommandHelpers
         return true;
     }
 
-    public static bool TryParseOptionalPositiveIndex(
-        string? raw,
-        out int? parsed,
-        out int errorCode,
-        IConsole console,
-        bool json)
-    {
-        parsed = null;
-        errorCode = ExitCodes.Success;
-        if (string.IsNullOrWhiteSpace(raw))
-            return true;
-
-        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
-        {
-            errorCode = CliResultExtensions.WriteValidationError(
-                console,
-                "Cli.InvalidIndex",
-                $"Index '{raw}' must be an integer.",
-                json);
-            return false;
-        }
-
-        parsed = value;
-        return true;
-    }
+    public static bool IsAllowedPatchProperty(string name) =>
+        name is "title" or "bbox" or "caption" or "label" or "num" or "category" or "move";
 
     public static bool TryParseDoubles(IReadOnlyList<string> args, int startIndex, Span<double> values)
     {
@@ -156,12 +133,10 @@ internal static class CliCommandHelpers
     public static int Finish<T>(
         CliInvocationContext ctx,
         Result<T> res,
-        Func<T, string> format,
-        Action<T>? onSuccess = null)
+        Func<T, string> format)
     {
         if (!res.IsSuccess)
             return res.ToExitCode(ctx.Console, ctx.GlobalOptions.Json);
-        onSuccess?.Invoke(res.Value);
         WriteOutput(ctx, res.Value, format(res.Value));
         return ExitCodes.Success;
     }
