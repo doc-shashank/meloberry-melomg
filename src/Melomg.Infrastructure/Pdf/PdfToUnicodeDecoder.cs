@@ -207,7 +207,7 @@ internal static partial class PdfToUnicodeDecoder
 
         for (int i = chain.Count - 1; i >= 0; i--)
         {
-            string? resText = HybridOnnxPdfIngestionEngine.ResolveSubDictionary(chain[i], "/Resources", objects);
+            string? resText = PdfObjectScanner.ResolveSubDictionary(chain[i], "/Resources", objects);
             if (!string.IsNullOrWhiteSpace(resText))
                 PopulateResourcesFromDict(pdfBytes, resText, objects, imageNames, forms, fonts);
         }
@@ -224,7 +224,7 @@ internal static partial class PdfToUnicodeDecoder
         ParsedPageResources parent,
         Dictionary<int, PdfObjectEntry> objects)
     {
-        string? resText = HybridOnnxPdfIngestionEngine.ResolveSubDictionary(formDict, "/Resources", objects);
+        string? resText = PdfObjectScanner.ResolveSubDictionary(formDict, "/Resources", objects);
         if (string.IsNullOrWhiteSpace(resText))
             return parent;
 
@@ -244,7 +244,7 @@ internal static partial class PdfToUnicodeDecoder
         Dictionary<string, ParsedPdfFormXObject> forms,
         Dictionary<string, PdfToUnicodeMap> fonts)
     {
-        string? xObjText = HybridOnnxPdfIngestionEngine.ResolveSubDictionary(resourceText, "/XObject", objects);
+        string? xObjText = PdfObjectScanner.ResolveSubDictionary(resourceText, "/XObject", objects);
         if (!string.IsNullOrWhiteSpace(xObjText))
         {
             foreach (Match m in NamedRefRegex().Matches(xObjText))
@@ -285,7 +285,7 @@ internal static partial class PdfToUnicodeDecoder
             }
         }
 
-        string? fontText = HybridOnnxPdfIngestionEngine.ResolveSubDictionary(resourceText, "/Font", objects);
+        string? fontText = PdfObjectScanner.ResolveSubDictionary(resourceText, "/Font", objects);
         if (!string.IsNullOrWhiteSpace(fontText))
         {
             foreach (Match m in NamedRefRegex().Matches(fontText))
@@ -299,7 +299,7 @@ internal static partial class PdfToUnicodeDecoder
                 if (!int.TryParse(toUnicodeMatch.Groups[1].Value, out int cmapObjId)) continue;
                 if (!objects.TryGetValue(cmapObjId, out var cmapObj) || cmapObj.StreamOffset < 0 || cmapObj.StreamLength <= 0) continue;
 
-                var decodedCmap = HybridOnnxPdfIngestionEngine.DecodeStreamPayload(
+                var decodedCmap = PdfObjectScanner.DecodeStreamPayload(
                     cmapObj.DictionaryText,
                     new ReadOnlySpan<byte>(pdfBytes, cmapObj.StreamOffset, cmapObj.StreamLength));
                 var map = ParseToUnicodeCMap(Encoding.Latin1.GetString(decodedCmap));
@@ -429,7 +429,7 @@ internal static partial class PdfToUnicodeDecoder
     {
         if (rawToken.StartsWith('(') && rawToken.EndsWith(')') && rawToken.Length >= 2)
         {
-            string lit = HybridOnnxPdfIngestionEngine.UnescapePdfString(rawToken[1..^1]);
+            string lit = PdfContentStreamParser.UnescapePdfString(rawToken[1..^1]);
             return cmap is not null ? cmap.MapLiteralBytes(lit) : lit;
         }
 
@@ -469,7 +469,7 @@ internal static partial class PdfToUnicodeDecoder
                         else break;
                     }
                 }
-                string lit = HybridOnnxPdfIngestionEngine.UnescapePdfString(rawArray[start..i]);
+                string lit = PdfContentStreamParser.UnescapePdfString(rawArray[start..i]);
                 sb.Append(cmap is not null ? cmap.MapLiteralBytes(lit) : lit);
                 if (i < rawArray.Length && rawArray[i] == ')') i++;
             }

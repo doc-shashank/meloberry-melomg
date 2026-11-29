@@ -288,9 +288,9 @@ public sealed class BugFixRegressionTests
             var profile = await onnx.GetBuiltInDefaultProfileAsync();
 
             // Bug 30: Title decoding handles escaped parens and UTF-16BE BOM hex strings
-            Assert.True(HybridOnnxPdfIngestionEngine.TryExtractPdfTitleString(@"<< /Title (Cell \(Injury\) Atlas) >>", out var escTitle));
+            Assert.True(PdfObjectScanner.TryExtractPdfTitleString(@"<< /Title (Cell \(Injury\) Atlas) >>", out var escTitle));
             Assert.Equal("Cell (Injury) Atlas", escTitle);
-            Assert.True(HybridOnnxPdfIngestionEngine.TryExtractPdfTitleString(@"<< /Title <FEFF00480065006C006C006F> >>", out var utf16Title));
+            Assert.True(PdfObjectScanner.TryExtractPdfTitleString(@"<< /Title <FEFF00480065006C006C006F> >>", out var utf16Title));
             Assert.Equal("Hello", utf16Title);
 
             // Bugs 12, 29, 30 (outline hijack), 31 (empty Form Do), 32 (indirect /Contents array), 33 (multiline bfrange + surrogate), 41:

@@ -32,7 +32,7 @@ public sealed partial class HybridOnnxPdfIngestionEngine
 
         if (!sceneMap.TryGetValue(pageNumber, out var scene) || scene is null)
         {
-            var sceneRes = ParseSinglePageScene(cachedDoc.PdfBytes, docIndex, docIndex.OrderedPageIds[pageNumber - 1], pageNumber, fullPath);
+            var sceneRes = PdfContentStreamParser.ParseSinglePageScene(cachedDoc.PdfBytes, docIndex, docIndex.OrderedPageIds[pageNumber - 1], pageNumber, fullPath);
             if (!sceneRes.IsSuccess)
                 return sceneRes.Error!;
             scene = sceneRes.Value;
@@ -80,68 +80,6 @@ public sealed partial class HybridOnnxPdfIngestionEngine
             .ToList();
 
         return Result<IReadOnlyList<DetectedTextLabel>>.Success(ordered);
-    }
-
-    // =========================================================================
-    // /CropBox Inheritance
-    // =========================================================================
-
-    private static bool TryWalkPageParentChain<T>(
-        int startObjId,
-        Dictionary<int, PdfObjectEntry> objects,
-        Func<string, (bool Found, T Value)> selector,
-        out T result)
-    {
-        int currId = startObjId;
-        var visited = new HashSet<int>();
-        while (visited.Add(currId) && objects.TryGetValue(currId, out var obj))
-        {
-            var (found, value) = selector(obj.DictionaryText);
-            if (found)
-            {
-                result = value;
-                return true;
-            }
-
-            var parentMatch = ParentRefRegex().Match(obj.DictionaryText);
-            if (!parentMatch.Success || !int.TryParse(parentMatch.Groups[1].Value, out currId))
-                break;
-        }
-        result = default!;
-        return false;
-    }
-
-    private static T? WalkPageParentChain<T>(
-        int startObjId,
-        Dictionary<int, PdfObjectEntry> objects,
-        Func<string, T?> selector) where T : struct =>
-        TryWalkPageParentChain(startObjId, objects, d => selector(d) is { } v ? (true, v) : (false, default), out var found)
-            ? found
-            : null;
-
-    private static double[] ResolvePageVisibleBox(
-        int pageObjId,
-        Dictionary<int, PdfObjectEntry> objects,
-        double[] defaultMediaBox) =>
-        TryWalkPageParentChain(pageObjId, objects, static d => TryParseBoxRegex(d, CropBoxRegex(), out var c) ? (true, c) : (false, default!), out var crop)
-            ? crop
-            : TryWalkPageParentChain(pageObjId, objects, static d => TryParseBoxRegex(d, MediaBoxRegex(), out var m) ? (true, m) : (false, default!), out var media)
-                ? media
-                : defaultMediaBox;
-
-    private static bool TryParseBoxRegex(string dict, Regex regex, out double[] box)
-    {
-        box = [0, 0, 612, 792];
-        var m = regex.Match(dict);
-        if (!m.Success)
-            return false;
-
-        for (int i = 0; i < 4; i++)
-        {
-            if (!double.TryParse(m.Groups[i + 1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out box[i]))
-                return false;
-        }
-        return true;
     }
 
     // =========================================================================
@@ -966,8 +904,4 @@ public sealed partial class HybridOnnxPdfIngestionEngine
 
     private static BoundingBox ExpandRect(BoundingBox box, double pad) =>
         new(Math.Max(0, box.X - pad), Math.Max(0, box.Y - pad), box.Width + 2 * pad, box.Height + 2 * pad);
-
-    [GeneratedRegex(@"/Parent\s+(\d+)\s+\d+\s+R\b", RegexOptions.Compiled)]
-    private static partial Regex ParentRefRegex();
-
 }
