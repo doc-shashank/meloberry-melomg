@@ -3,7 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Melomg.Application.Abstractions;
-using Melomg.Application.UseCases.Runtime;
+using Melomg.Application.UseCases.Models;
 using Melomg.Domain.Documents;
 using Melomg.Infrastructure;
 using Melomg.Infrastructure.Onnx;

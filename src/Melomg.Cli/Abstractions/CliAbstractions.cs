@@ -45,22 +45,11 @@ public interface ICommandHandler
     Task<int> InvokeAsync(CliInvocationContext context);
 }
 
-public enum CommandCategory
-{
-    Discovery,
-    Documents,
-    Figures,
-    Extraction,
-    Models,
-    Diagnostics
-}
-
 public sealed record CommandDescriptor(
     string Verb,
     string Usage,
     string Description,
     Type HandlerType,
-    CommandCategory Category = CommandCategory.Diagnostics,
     IReadOnlyList<string>? Examples = null,
     IReadOnlySet<string>? AllowedOptions = null);
 

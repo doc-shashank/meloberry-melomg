@@ -129,5 +129,5 @@ public static class CliApplicationRunner
 
     private static bool IsValueTakingOptionToken(string token) =>
         string.Equals(token, "-o", StringComparison.Ordinal) ||
-        CommandTokenizer.ValueOptions.Contains(token);
+        CommandDispatcher.ValueOptions.Contains(token);
 }

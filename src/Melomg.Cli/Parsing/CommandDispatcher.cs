@@ -7,6 +7,24 @@ public sealed class CommandDispatcher(
     IEnumerable<CliCommand> commands,
     IServiceScopeFactory scopeFactory)
 {
+    internal static readonly HashSet<string> ValueOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--out", "--app-data", "--model", "--provider", "--confidence", "--iou",
+        "--title", "--view", "--page", "--category", "--min-conf",
+        "--format", "--dpi", "--quality", "--padding",
+        "--mask-match", "--mask-style", "--mask-color", "--naming",
+        "--set", "--move", "--caption", "--label", "--num", "--index",
+        "--match", "--style", "--color", "--cli-prefix"
+    };
+
+    internal static readonly HashSet<string> BooleanFlagOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "project", "refresh", "retain-db", "offline",
+        "include-caption", "mask-all", "no-masks", "meta", "keep-overlay", "manifest",
+        "overlay", "skip-model", "keep-model", "force",
+        "quiet", "verbose"
+    };
+
     private readonly Dictionary<string, CliCommand> _commands = commands
         .ToDictionary(c => c.Descriptor.Verb, StringComparer.OrdinalIgnoreCase);
 
@@ -234,9 +252,9 @@ public sealed class CommandDispatcher(
                 else if (opt == "json") json = true;
                 else if (opt == "help") showHelp = true;
                 else if (opt == "version") showVersion = true;
-                else if (CommandTokenizer.BooleanFlagOptions.Contains(opt))
+                else if (BooleanFlagOptions.Contains(opt))
                     namedOptions[opt] = "true";
-                else if (CommandTokenizer.ValueOptions.Contains($"--{opt}"))
+                else if (ValueOptions.Contains($"--{opt}"))
                 {
                     if (i + 1 >= args.Count)
                     {

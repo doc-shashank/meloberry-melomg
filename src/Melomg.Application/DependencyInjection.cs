@@ -4,7 +4,6 @@ using Melomg.Application.UseCases.Documents;
 using Melomg.Application.UseCases.Extraction;
 using Melomg.Application.UseCases.Figures;
 using Melomg.Application.UseCases.Models;
-using Melomg.Application.UseCases.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Melomg.Application;

@@ -1,12 +1,11 @@
 using Melomg.Application.Abstractions;
 using Melomg.Application.Addressing;
 using Melomg.Application.UseCases.Figures;
-using Melomg.Application.UseCases.Runtime;
+using Melomg.Application.UseCases.Models;
 using Melomg.Domain.Common;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Errors;
 using Melomg.Domain.Extraction;
-using Melomg.Domain.Models;
 
 namespace Melomg.Application.UseCases.Documents;
 
@@ -54,52 +53,8 @@ public sealed record FigureFullDto(
     BoundingBox? CaptionBoundingBox,
     string? LastExtractedPath);
 
-internal static class ModelResolutionHelper
+internal static class DocumentFigureMappingHelper
 {
-    public static Result<OnnxModelProfile> CreateCustomFromMetadata(OnnxModelMetadata meta, double confidenceThreshold, double iouThreshold) =>
-        OnnxModelProfile.CreateCustom(
-            meta.ModelName, meta.ModelPath, confidenceThreshold, iouThreshold,
-            meta.InputWidth, meta.InputHeight, meta.OpsetVersion, meta.IrVersion, meta.SupportedClasses);
-
-    public static async Task<Result<OnnxModelProfile>> ResolveEffectiveModelAsync(
-        string? explicitModelPath, double? confidenceOverride, IModelSettingsRepository modelSettings,
-        IOnnxModelInspector modelInspector, CancellationToken cancellationToken)
-    {
-        var activeProfile = await modelSettings.GetActiveModelProfileAsync(cancellationToken);
-
-        if (!string.IsNullOrWhiteSpace(explicitModelPath))
-        {
-            var inspected = await modelInspector.InspectAndValidateModelAsync(explicitModelPath, cancellationToken);
-            if (!inspected.IsSuccess) return inspected.Error!;
-            return CreateCustomFromMetadata(inspected.Value, confidenceOverride ?? activeProfile.ConfidenceThreshold, activeProfile.IouThreshold);
-        }
-
-        if (!confidenceOverride.HasValue)
-            return activeProfile;
-
-        var clone = OnnxModelProfile.Rehydrate(
-            activeProfile.ModelName, activeProfile.ModelPath, activeProfile.IsBuiltIn, activeProfile.ConfidenceThreshold,
-            activeProfile.IouThreshold, activeProfile.InputWidth, activeProfile.InputHeight,
-            activeProfile.OpsetVersion, activeProfile.IrVersion, activeProfile.SupportedClasses);
-        var thresholdCheck = clone.SetThresholds(confidenceOverride.Value, null);
-        return thresholdCheck.IsSuccess ? clone : thresholdCheck.Error!;
-    }
-
-    public static async Task<Result<PdfIngestionAnalysis>> PrepareAndAnalyzePdfAsync(
-        string fullPdfPath, string? modelPath, double? confidenceThreshold, bool offline,
-        IOnnxRuntimeManager runtimeManager, IModelSettingsRepository modelSettings,
-        IOnnxModelInspector modelInspector, IPdfIngestionEngine pdfEngine, CancellationToken cancellationToken)
-    {
-        var runtimeStatus = await runtimeManager.EnsureReadyForInferenceAsync(allowAutoInstall: !offline, cancellationToken: cancellationToken);
-        if (string.IsNullOrWhiteSpace(modelPath))
-            await RuntimeModelActivationHelper.TryPromotePretrainedModelAsync(modelSettings, modelInspector, runtimeStatus, cancellationToken);
-
-        var modelResult = await ResolveEffectiveModelAsync(modelPath, confidenceThreshold, modelSettings, modelInspector, cancellationToken);
-        if (!modelResult.IsSuccess) return modelResult.Error!;
-
-        return await pdfEngine.AnalyzePdfAsync(fullPdfPath, modelResult.Value, confidenceThreshold, cancellationToken);
-    }
-
     public static Result PopulateFigures(PdfDocument document, IReadOnlyList<DetectedFigureCandidate> candidates, IIdGenerator idGenerator)
     {
         foreach (var c in candidates)
@@ -247,7 +202,7 @@ public sealed class IngestPdfHandler(
         if (!docResult.IsSuccess) return docResult.Error!;
 
         var document = docResult.Value;
-        var popRes = ModelResolutionHelper.PopulateFigures(document, analysis.Candidates, idGenerator);
+        var popRes = DocumentFigureMappingHelper.PopulateFigures(document, analysis.Candidates, idGenerator);
         if (!popRes.IsSuccess) return popRes.Error!;
 
         bool workspaceExisted = workingDirectoryProvider.DirectoryExists(workspaceDir);
@@ -304,7 +259,7 @@ public sealed class IngestPdfHandler(
             document.PageCount,
             document.Figures.Count,
             DocumentVocabularyDto.FromDomain(document.Vocabulary),
-            quiet ? null : ModelResolutionHelper.ToOutlines(document.Figures),
+            quiet ? null : DocumentFigureMappingHelper.ToOutlines(document.Figures),
             document.ModelName,
             document.ConfidenceThreshold,
             inferenceEngine,
@@ -314,7 +269,7 @@ public sealed class IngestPdfHandler(
             previousFigureCount,
             anomalies,
             suspectPages,
-            verbose ? ModelResolutionHelper.ToFulls(document.Figures) : null);
+            verbose ? DocumentFigureMappingHelper.ToFulls(document.Figures) : null);
     }
 
     private async Task<Result<IngestPdfResponse>> IngestAsProjectAsync(
@@ -381,7 +336,7 @@ public sealed class IngestPdfHandler(
             }
 
             var document = docResult.Value;
-            var popRes = ModelResolutionHelper.PopulateFigures(document, analysis.Candidates, idGenerator);
+            var popRes = DocumentFigureMappingHelper.PopulateFigures(document, analysis.Candidates, idGenerator);
             if (!popRes.IsSuccess)
             {
                 TryRollbackMovedPdf();
@@ -534,14 +489,14 @@ public sealed class GetTargetHandler(AddressResolver resolver, IFigureLabelDetec
             {
                 return new GetTargetResponse(
                     "figure", viewStr, doc.Id,
-                    Ids: ModelResolutionHelper.ToIds([fig]));
+                    Ids: DocumentFigureMappingHelper.ToIds([fig]));
             }
 
             if (query.View == ViewMode.Outline)
             {
                 return new GetTargetResponse(
                     "figure", viewStr, doc.Id,
-                    Figures: ModelResolutionHelper.ToOutlines([fig]));
+                    Figures: DocumentFigureMappingHelper.ToOutlines([fig]));
             }
 
             var page = doc.GetPage(fig.PageNumber) ?? new PdfPageInfo(fig.PageNumber, 612, 792);
@@ -587,7 +542,7 @@ public sealed class GetTargetHandler(AddressResolver resolver, IFigureLabelDetec
         {
             return new GetTargetResponse(
                 "document", viewStr, doc.Id,
-                Ids: ModelResolutionHelper.ToIds(filtered));
+                Ids: DocumentFigureMappingHelper.ToIds(filtered));
         }
 
         var vocabDto = DocumentVocabularyDto.FromDomain(doc.Vocabulary);
@@ -600,7 +555,7 @@ public sealed class GetTargetHandler(AddressResolver resolver, IFigureLabelDetec
                 PageCount: doc.PageCount,
                 TotalFigures: doc.Figures.Count,
                 Vocab: vocabDto,
-                Figures: ModelResolutionHelper.ToOutlines(filtered));
+                Figures: DocumentFigureMappingHelper.ToOutlines(filtered));
         }
 
         var breakdown = doc.Figures
@@ -621,7 +576,7 @@ public sealed class GetTargetHandler(AddressResolver resolver, IFigureLabelDetec
             StorageDirectory: resolved.DocumentContext.StorageDirectory,
             Pages: doc.Pages,
             CategoryBreakdown: breakdown,
-            FullFigures: ModelResolutionHelper.ToFulls(filtered));
+            FullFigures: DocumentFigureMappingHelper.ToFulls(filtered));
     }
 }
 

@@ -1,6 +1,7 @@
 using Melomg.Application.Abstractions;
 using Melomg.Application.Addressing;
 using Melomg.Application.UseCases.Documents;
+using Melomg.Application.UseCases.Models;
 using Melomg.Domain.Common;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Errors;
@@ -323,7 +324,7 @@ public sealed class ExtractFiguresHandler(
             if (!docResult.IsSuccess) return docResult.Error!;
 
             var document = docResult.Value;
-            var popRes = ModelResolutionHelper.PopulateFigures(document, analysis.Candidates, idGenerator);
+            var popRes = DocumentFigureMappingHelper.PopulateFigures(document, analysis.Candidates, idGenerator);
             if (!popRes.IsSuccess) return popRes.Error!;
 
             var selRes = AddressResolver.ResolveSelectors(document, command.Selectors);
