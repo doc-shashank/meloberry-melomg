@@ -24,7 +24,7 @@ public sealed class Phase36ContractTests
             using var doc = JsonDocument.Parse(console.StandardOutput.Trim());
             Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
             var data = doc.RootElement.GetProperty("data");
-            Assert.Equal("2.4.0", data.GetProperty("version").GetString());
+            Assert.Equal("2.4.1", data.GetProperty("version").GetString());
 
             var caps = data.GetProperty("capabilities").EnumerateArray().Select(e => e.GetString()).ToArray();
             Assert.Contains("extract.naturalQuery", caps);
