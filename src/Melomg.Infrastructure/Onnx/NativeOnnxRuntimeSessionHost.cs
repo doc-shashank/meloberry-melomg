@@ -38,9 +38,64 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
     private nint _onnxRuntimeHandle;
     private bool _disposed;
 
-    private sealed record CachedSessionEntry(
-        InferenceSession Session, string ActiveEngine, string InputName,
-        int InputWidth, int InputHeight, IReadOnlyList<string>? CustomClasses);
+    internal sealed class CachedSessionEntry(
+        IDisposable sessionResource, string activeEngine, string inputName,
+        int inputWidth, int inputHeight, IReadOnlyList<string>? customClasses)
+    {
+        private readonly object _stateGate = new();
+        private int _refCount;
+        private bool _disposed;
+
+        public IDisposable SessionResource { get; } = sessionResource;
+        public InferenceSession Session => (InferenceSession)SessionResource;
+        public string ActiveEngine { get; } = activeEngine;
+        public string InputName { get; } = inputName;
+        public int InputWidth { get; } = inputWidth;
+        public int InputHeight { get; } = inputHeight;
+        public IReadOnlyList<string>? CustomClasses { get; } = customClasses;
+        public object DirectMlGate { get; } = new();
+
+        public bool TryAcquireLease()
+        {
+            lock (_stateGate)
+            {
+                if (_disposed) return false;
+                _refCount++;
+                return true;
+            }
+        }
+
+        public void ReleaseLease()
+        {
+            bool disposeNow = false;
+            lock (_stateGate)
+            {
+                if (_refCount > 0) _refCount--;
+                if (_disposed && _refCount == 0)
+                    disposeNow = true;
+            }
+            if (disposeNow)
+            {
+                try { SessionResource.Dispose(); } catch { }
+            }
+        }
+
+        public void MarkForDisposal()
+        {
+            bool disposeNow = false;
+            lock (_stateGate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                if (_refCount == 0)
+                    disposeNow = true;
+            }
+            if (disposeNow)
+            {
+                try { SessionResource.Dispose(); } catch { }
+            }
+        }
+    }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern nint AddDllDirectory(string newDirectory);
@@ -139,23 +194,29 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
             }
 
             var entry = GetOrCreateSession(modelPath, provider, fallbackClasses, fallbackInputWidth, fallbackInputHeight);
-            activeEngine = entry.ActiveEngine;
+            try
+            {
+                activeEngine = entry.ActiveEngine;
 
-            var (tensorData, scale, padX, padY) = YoloLayoutDecoder.LetterboxRgbToNchwFloat(
-                pageBitmap.RgbPixels, pageBitmap.Width, pageBitmap.Height, entry.InputWidth, entry.InputHeight);
+                var (tensorData, scale, padX, padY) = YoloLayoutDecoder.LetterboxRgbToNchwFloat(
+                    pageBitmap.RgbPixels, pageBitmap.Width, pageBitmap.Height, entry.InputWidth, entry.InputHeight);
 
-            var inputTensor = new DenseTensor<float>(tensorData, [1, 3, entry.InputHeight, entry.InputWidth]);
-            using var results = entry.Session.Run([NamedOnnxValue.CreateFromTensor(entry.InputName, inputTensor)]);
-            var first = results.FirstOrDefault();
-            if (first is null) return true;
+                var inputTensor = new DenseTensor<float>(tensorData, [1, 3, entry.InputHeight, entry.InputWidth]);
+                bool isDirectMl = string.Equals(entry.ActiveEngine, "onnxruntime-directml", StringComparison.OrdinalIgnoreCase);
+                if (isDirectMl)
+                {
+                    lock (entry.DirectMlGate)
+                    {
+                        return RunSessionAndDecode(entry, inputTensor, scale, padX, padY, pageBitmap.Width, pageBitmap.Height, confidenceThreshold, iouThreshold, out output);
+                    }
+                }
 
-            var outTensor = first.AsTensor<float>();
-            float[] flat = outTensor is DenseTensor<float> dense ? dense.Buffer.ToArray() : outTensor.ToArray();
-
-            output = YoloLayoutDecoder.DecodeYoloOutput(
-                flat, outTensor.Dimensions, entry.InputWidth, entry.InputHeight, scale, padX, padY,
-                pageBitmap.Width, pageBitmap.Height, confidenceThreshold, iouThreshold, entry.CustomClasses);
-            return true;
+                return RunSessionAndDecode(entry, inputTensor, scale, padX, padY, pageBitmap.Width, pageBitmap.Height, confidenceThreshold, iouThreshold, out output);
+            }
+            finally
+            {
+                entry.ReleaseLease();
+            }
         }
         catch (Exception ex)
         {
@@ -209,12 +270,12 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
         string fallbackKey = fallbackClasses is { Count: > 0 } ? string.Join(",", fallbackClasses) : string.Empty;
         string cacheKey = $"{fullModelPath}|{requestedProvider}|{ticks}|{defaultW}x{defaultH}|{fallbackKey}";
 
-        if (_sessions.TryGetValue(cacheKey, out var existing))
+        if (_sessions.TryGetValue(cacheKey, out var existing) && existing.TryAcquireLease())
             return existing;
 
         lock (_sessionCacheGate)
         {
-            if (_sessions.TryGetValue(cacheKey, out existing))
+            if (_sessions.TryGetValue(cacheKey, out existing) && existing.TryAcquireLease())
                 return existing;
 
             var (session, activeEngine) = CreateSessionWithProviderFallback(modelPath, requestedProvider);
@@ -227,10 +288,51 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
             var embeddedClasses = ExtractClassesFromModelMetadata(session.ModelMetadata.CustomMetadataMap);
             var effectiveClasses = embeddedClasses is { Count: > 0 } ? embeddedClasses : (fallbackClasses is { Count: > 0 } ? fallbackClasses : null);
 
-            var created = new CachedSessionEntry(session, activeEngine, inputName, inputW, inputH, effectiveClasses);
-            _sessions[cacheKey] = created;
+            var created = new CachedSessionEntry(
+                session, activeEngine, inputName, inputW, inputH, effectiveClasses);
+            created.TryAcquireLease();
+            RegisterAndEvictStaleEntriesLocked(fullModelPath, cacheKey, created);
+
             return created;
         }
+    }
+
+    internal int CachedSessionCount => _sessions.Count;
+
+    internal void RegisterAndEvictStaleEntriesLocked(string fullModelPath, string cacheKey, CachedSessionEntry created)
+    {
+        _sessions[cacheKey] = created;
+
+        string modelPrefix = $"{fullModelPath}|";
+        foreach (var staleKey in _sessions.Keys.Where(k =>
+            k.StartsWith(modelPrefix, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(k, cacheKey, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            if (_sessions.TryRemove(staleKey, out var staleEntry))
+                staleEntry.MarkForDisposal();
+        }
+    }
+
+    private static bool RunSessionAndDecode(
+        CachedSessionEntry entry,
+        DenseTensor<float> inputTensor,
+        float scale, float padX, float padY,
+        int origWidth, int origHeight,
+        double confidenceThreshold, double iouThreshold,
+        out NeuralLayoutOutput output)
+    {
+        output = new NeuralLayoutOutput([], []);
+        using var results = entry.Session.Run([NamedOnnxValue.CreateFromTensor(entry.InputName, inputTensor)]);
+        var first = results.FirstOrDefault();
+        if (first is null) return true;
+
+        var outTensor = first.AsTensor<float>();
+        float[] flat = outTensor is DenseTensor<float> dense ? dense.Buffer.ToArray() : outTensor.ToArray();
+
+        output = YoloLayoutDecoder.DecodeYoloOutput(
+            flat, outTensor.Dimensions, entry.InputWidth, entry.InputHeight, scale, padX, padY,
+            origWidth, origHeight, confidenceThreshold, iouThreshold, entry.CustomClasses);
+        return true;
     }
 
     private static (InferenceSession Session, string ActiveEngine) CreateSessionWithProviderFallback(string modelPath, string requestedProvider)
@@ -248,11 +350,32 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
                 dmlOptions.AppendExecutionProvider_DML(0);
                 return (new InferenceSession(modelPath, dmlOptions), "onnxruntime-directml");
             }
-            catch { }
+            catch (Exception ex) when (!IsNonRecoverableModelError(ex)) { }
         }
 
         using var cpuOptions = new SessionOptions { LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
         return (new InferenceSession(modelPath, cpuOptions), "onnxruntime-cpu");
+    }
+
+    private static bool IsNonRecoverableModelError(Exception ex)
+    {
+        if (ex is FileNotFoundException or DirectoryNotFoundException)
+            return true;
+
+        if (ex is OnnxRuntimeException ortEx)
+        {
+            string msg = ortEx.Message ?? string.Empty;
+            return msg.Contains("InvalidProtobuf", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("INVALID_PROTOBUF", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("NoSuchFile", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("NO_SUCHFILE", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("InvalidGraph", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("INVALID_GRAPH", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("Load model", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("failed:Protobuf", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
     }
 
     private static IReadOnlyList<string>? ExtractClassesFromModelMetadata(IDictionary<string, string>? customMeta)
@@ -312,7 +435,7 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
             lock (_sessionCacheGate)
             {
                 foreach (var key in _sessions.Keys.ToList())
-                    if (_sessions.TryRemove(key, out var entry)) entry.Session.Dispose();
+                    if (_sessions.TryRemove(key, out var entry)) entry.MarkForDisposal();
             }
 
             while (_auxiliaryHandles.TryTake(out nint aux))

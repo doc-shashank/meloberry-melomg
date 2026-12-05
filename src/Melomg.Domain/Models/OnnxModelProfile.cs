@@ -5,7 +5,8 @@ namespace Melomg.Domain.Models;
 
 public sealed class OnnxModelProfile
 {
-    public const string BuiltInModelName = "melomg_doclayout_v1.onnx";
+    public const string BuiltInModelName = "heuristic-fallback";
+    public const string LegacyBuiltInModelFileName = "melomg_doclayout_v1.onnx";
     public const string PretrainedModelName = "doclayout_yolo_docstructbench_imgsz1024.onnx";
     public const int PretrainedInputSize = 1024;
     public const double DefaultConfidenceThreshold = 0.35;
@@ -38,7 +39,7 @@ public sealed class OnnxModelProfile
     public long IrVersion { get; private set; }
     public IReadOnlyList<string> SupportedClasses => _supportedClasses;
 
-    public static OnnxModelProfile CreateDefault(string builtInModelPath) =>
+    public static OnnxModelProfile CreateDefault(string builtInModelPath = "") =>
         new(BuiltInModelName, builtInModelPath, true, DefaultConfidenceThreshold, DefaultIouThreshold,
             DefaultInputSize, DefaultInputSize, DefaultOpsetVersion, 9, [.. DefaultClasses]);
 

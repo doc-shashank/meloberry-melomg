@@ -275,8 +275,6 @@ public sealed class SqliteDocumentWorkspaceRepository(
         var lookup = await FindDocumentAsync(documentId, cancellationToken);
         if (lookup is null) return;
 
-        SqliteConnection.ClearAllPools();
-
         if (Directory.Exists(lookup.StorageDirectory))
             _qaOverlayStore.Cleanup(lookup.StorageDirectory);
 
@@ -295,7 +293,6 @@ public sealed class SqliteDocumentWorkspaceRepository(
         await DeregisterDocumentAsync(documentId, cancellationToken);
         if (lookup is null) return;
 
-        SqliteConnection.ClearAllPools();
         WorkspaceArtifactCleaner.TryCleanupWorkspaceArtifacts(
             lookup.StorageDirectory,
             lookup.DatabasePath,

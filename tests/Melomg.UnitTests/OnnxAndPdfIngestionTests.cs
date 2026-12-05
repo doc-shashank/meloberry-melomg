@@ -3,6 +3,7 @@ using System.Text;
 using Melomg.Application.Abstractions;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Extraction;
+using Melomg.Domain.Models;
 using Melomg.Infrastructure;
 using Melomg.Infrastructure.Extraction;
 using Melomg.Infrastructure.Onnx;
@@ -23,14 +24,17 @@ public sealed class OnnxAndPdfIngestionTests
             var engine = new OnnxProtobufEngine(opts);
 
             var builtIn = await engine.GetBuiltInDefaultProfileAsync();
-            Assert.True(File.Exists(builtIn.ModelPath));
+            Assert.True(builtIn.IsBuiltIn);
+            Assert.Equal(OnnxModelProfile.BuiltInModelName, builtIn.ModelName);
+            Assert.Equal(string.Empty, builtIn.ModelPath);
+            Assert.False(File.Exists(opts.BuiltInModelPath));
 
-            var metaRes = await engine.InspectAndValidateModelAsync(builtIn.ModelPath);
-            Assert.True(metaRes.IsSuccess);
-            Assert.Equal(9, metaRes.Value.IrVersion);
-            Assert.Equal(17, metaRes.Value.OpsetVersion);
-            Assert.Equal(640, metaRes.Value.InputWidth);
-            Assert.Contains("figure", metaRes.Value.SupportedClasses);
+            // Legacy 400-byte placeholder on disk must be rejected with Model.InvalidModelFormat
+            Directory.CreateDirectory(opts.ModelsDirectory);
+            await File.WriteAllBytesAsync(opts.BuiltInModelPath, OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel());
+            var legacyRes = await engine.InspectAndValidateModelAsync(opts.BuiltInModelPath);
+            Assert.False(legacyRes.IsSuccess);
+            Assert.Equal("Model.InvalidModelFormat", legacyRes.Error!.Code);
 
             // Custom valid ONNX protobuf model
             var customPath = Path.Combine(tempRoot, "custom_layout.onnx");
@@ -1283,6 +1287,7 @@ public sealed class OnnxAndPdfIngestionTests
         public Task<OnnxRuntimeStatus> EnsureReadyForInferenceAsync(
             bool allowAutoInstall,
             Action<string>? onProgress = null,
+            bool requirePretrainedModel = true,
             CancellationToken cancellationToken = default) =>
             GetStatusAsync(cancellationToken);
     }

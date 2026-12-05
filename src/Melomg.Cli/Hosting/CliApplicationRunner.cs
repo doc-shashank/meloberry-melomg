@@ -37,9 +37,10 @@ public static class CliServiceRegistration
         RegisterCommand<RmCliCommand, RmCliCommand.Handler>(services);
         RegisterCommand<CheckCliCommand, CheckCliCommand.Handler>(services);
 
-        // ONNX Model & Runtime Setup
+        // ONNX Model, Runtime & Cache Management
         RegisterCommand<ModelCliCommand, ModelCliCommand.Handler>(services);
         RegisterCommand<RuntimeCliCommand, RuntimeCliCommand.Handler>(services);
+        RegisterCommand<CacheCliCommand, CacheCliCommand.Handler>(services);
 
         return services;
     }

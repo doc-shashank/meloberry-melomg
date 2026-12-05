@@ -67,6 +67,39 @@ internal static class WorkspaceArtifactCleaner
 
         // Delete containing folder ONLY if completely empty — never deletes user PDFs or unrelated files.
         TryDeleteEmptyDirectorySilent(storageDirectory);
+        TryCleanupEmptyCacheAncestors(storageDirectory);
+    }
+
+    private static void TryCleanupEmptyCacheAncestors(string storageDirectory)
+    {
+        try
+        {
+            string? parent = Path.GetDirectoryName(Path.GetFullPath(storageDirectory));
+            if (string.IsNullOrWhiteSpace(parent)) return;
+
+            string parentName = Path.GetFileName(parent);
+            if (string.Equals(parentName, "melomg", StringComparison.OrdinalIgnoreCase))
+            {
+                string? grandParent = Path.GetDirectoryName(parent);
+                if (!string.IsNullOrWhiteSpace(grandParent) &&
+                    string.Equals(Path.GetFileName(grandParent), ".meloberry", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteEmptyDirectorySilent(parent);
+                    TryDeleteEmptyDirectorySilent(grandParent);
+                }
+            }
+            else if (string.Equals(parentName, "docs", StringComparison.OrdinalIgnoreCase))
+            {
+                string? grandParent = Path.GetDirectoryName(parent);
+                if (!string.IsNullOrWhiteSpace(grandParent) &&
+                    string.Equals(Path.GetFileName(grandParent), "cache", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteEmptyDirectorySilent(parent);
+                    TryDeleteEmptyDirectorySilent(grandParent);
+                }
+            }
+        }
+        catch { }
     }
 
     internal static void TryDeleteDatabaseFileWithRetry(string filePath, bool throwOnFailure)
@@ -87,7 +120,6 @@ internal static class WorkspaceArtifactCleaner
                 lastError = ex;
                 if (attempt < maxAttempts)
                 {
-                    SqliteConnection.ClearAllPools();
                     Thread.Sleep(25 * attempt);
                 }
             }

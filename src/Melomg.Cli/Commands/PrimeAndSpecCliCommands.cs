@@ -30,9 +30,10 @@ public sealed class PrimeCliCommand : CliCommand
           batch <file|->                        Run JSON op array ($0.id / $prev.id, e.g. "$0.id#2.1")
           model <info|set|threshold|reset>      Configure ONNX model
           runtime <status|install|uninstall>    Manage AppData ONNX Runtime
+          cache <status|clear>                  Inspect or clear AppData document cache
           version                               CLI version & capabilities
 
-        Default workspace: .meloberry/melomg/Doc_* (unless -o or --project).
+        Default workspace: %LOCALAPPDATA%/Meloberry/melomg/cache/docs/Doc_* (unless -o or --project).
         EXIT: 0=OK 1=IO/General 2=Validation/Lint 3=NotFound 4=Conflict
         """;
 

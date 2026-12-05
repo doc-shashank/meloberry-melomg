@@ -13,50 +13,76 @@ internal static partial class OnnxProtobufCodec
 
     internal static Result<OnnxModelMetadata> TryParseOnnxModelProto(byte[] data, string fullPath, bool isBuiltIn)
     {
+        using var ms = new MemoryStream(data, writable: false);
+        return TryParseOnnxModelProto(ms, fullPath, isBuiltIn);
+    }
+
+    internal static Result<OnnxModelMetadata> TryParseOnnxModelProto(Stream stream, string fullPath, bool isBuiltIn)
+    {
         try
         {
+            if (!stream.CanSeek)
+                return ModelErrors.InvalidModelFormat(fullPath, "ONNX model stream must be seekable.");
+
             long irVersion = 0;
-            string producerName = string.Empty, inputName = "images", outputName = "detections";
+            string producerName = string.Empty, domain = string.Empty, inputName = "images", outputName = "detections";
             int opsetVersion = 0, inputCount = 0, outputCount = 0, inputW = 0, inputH = 0;
             bool hasGraph = false;
             IReadOnlyList<string>? melomgClasses = null;
             IReadOnlyList<string>? namesClasses = null;
 
-            int pos = 0;
-            while (pos < data.Length)
+            long streamLen = stream.Length;
+            while (stream.Position < streamLen)
             {
-                if (!TryReadTag(data, ref pos, out int fieldNumber, out int wireType))
+                if (!TryReadTag(stream, out int fieldNumber, out int wireType))
                     return ModelErrors.InvalidModelFormat(fullPath, "Malformed protobuf tag in ModelProto.");
 
                 switch (fieldNumber)
                 {
                     case 1 when wireType == 0:
-                        if (!TryReadVarint(data, ref pos, out ulong irVal)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated ir_version.");
+                        if (!TryReadVarint(stream, out ulong irVal)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated ir_version.");
                         irVersion = (long)irVal;
                         break;
                     case 2 when wireType == 2:
-                        if (!TryReadLengthDelimited(data, ref pos, out var prodBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated producer_name.");
+                        if (!TryReadLengthDelimitedBytes(stream, out var prodBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated producer_name.");
                         producerName = Encoding.UTF8.GetString(prodBytes);
                         break;
+                    case 4 when wireType == 2:
+                        if (!TryReadLengthDelimitedBytes(stream, out var domainBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated domain.");
+                        domain = Encoding.UTF8.GetString(domainBytes);
+                        break;
                     case 7 when wireType == 2:
-                        if (!TryReadLengthDelimited(data, ref pos, out var graphBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated GraphProto.");
+                        if (!TryReadVarint(stream, out ulong graphLen) || graphLen > (ulong)(streamLen - stream.Position))
+                            return ModelErrors.InvalidModelFormat(fullPath, "Truncated GraphProto.");
                         hasGraph = true;
-                        if (!TryParseGraphProto(graphBytes, ref inputCount, ref outputCount, ref inputName, ref outputName, ref inputW, ref inputH))
+                        long graphEnd = stream.Position + (long)graphLen;
+                        if (!TryParseGraphProtoStream(stream, graphEnd, ref inputCount, ref outputCount, ref inputName, ref outputName, ref inputW, ref inputH))
                             return ModelErrors.InvalidModelFormat(fullPath, "Corrupted GraphProto structure.");
                         break;
                     case 8 when wireType == 2:
-                        if (!TryReadLengthDelimited(data, ref pos, out var opsetBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated opset_import.");
+                        if (!TryReadLengthDelimitedBytes(stream, out var opsetBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated opset_import.");
                         opsetVersion = Math.Max(opsetVersion, ParseOpsetVersion(opsetBytes));
                         break;
                     case 14 when wireType == 2:
-                        if (!TryReadLengthDelimited(data, ref pos, out var metaBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated metadata_props.");
+                        if (!TryReadLengthDelimitedBytes(stream, out var metaBytes)) return ModelErrors.InvalidModelFormat(fullPath, "Truncated metadata_props.");
                         TryReadMetadataClasses(metaBytes, ref melomgClasses, ref namesClasses);
                         break;
                     default:
-                        if (!SkipField(data, ref pos, wireType))
+                        if (!SkipField(stream, wireType))
                             return ModelErrors.InvalidModelFormat(fullPath, $"Invalid protobuf wire field {fieldNumber} (wireType {wireType}).");
                         break;
                 }
+            }
+
+            string fileName = Path.GetFileName(fullPath);
+            if (!isBuiltIn &&
+                string.Equals(fileName, OnnxModelProfile.LegacyBuiltInModelFileName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(producerName, "melomg-onnx", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(domain, "ai.meloberry.melomg", StringComparison.OrdinalIgnoreCase))
+            {
+                return ModelErrors.InvalidModelFormat(
+                    fullPath,
+                    "Legacy placeholder 'melomg_doclayout_v1.onnx' is retired. Run 'melomg model reset' to use heuristic-fallback or install the pretrained model.");
             }
 
             if (irVersion <= 0 || irVersion > 100)
@@ -67,7 +93,6 @@ internal static partial class OnnxProtobufCodec
             IReadOnlyList<string>? embeddedClasses = melomgClasses ?? namesClasses;
             IReadOnlyList<string> classes = embeddedClasses is { Count: > 0 } ? embeddedClasses : [.. DefaultClasses];
 
-            string fileName = Path.GetFileName(fullPath);
             int fallbackSize = InferInputSizeFromFileName(fileName)
                 ?? (string.Equals(fileName, OnnxModelProfile.PretrainedModelName, StringComparison.OrdinalIgnoreCase)
                     ? OnnxModelProfile.PretrainedInputSize
@@ -85,29 +110,17 @@ internal static partial class OnnxProtobufCodec
         catch (Exception ex) { return ModelErrors.InvalidModelFormat(fullPath, ex.Message); }
     }
 
-    private static int? InferInputSizeFromFileName(string fileName)
-    {
-        var match = ImgSizeFileNameRegex().Match(fileName);
-        if (match.Success && int.TryParse(match.Groups[1].Value, out int size) && size >= 32 && size <= 8192)
-            return size;
-        return null;
-    }
-
-    [GeneratedRegex(@"imgsz(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
-    private static partial Regex ImgSizeFileNameRegex();
-
-    private static bool TryParseGraphProto(
-        ReadOnlySpan<byte> data, ref int inputCount, ref int outputCount,
+    private static bool TryParseGraphProtoStream(
+        Stream stream, long graphEnd, ref int inputCount, ref int outputCount,
         ref string inputName, ref string outputName, ref int inputW, ref int inputH)
     {
-        int pos = 0;
-        while (pos < data.Length)
+        while (stream.Position < graphEnd)
         {
-            if (!TryReadTag(data, ref pos, out int field, out int wire)) return false;
+            if (!TryReadTag(stream, out int field, out int wire)) return false;
             switch (field)
             {
                 case 11 when wire == 2:
-                    if (!TryReadLengthDelimited(data, ref pos, out var inBytes)) return false;
+                    if (!TryReadLengthDelimitedBytes(stream, out var inBytes, graphEnd)) return false;
                     if (TryParseValueInfo(inBytes, out var inTensorName, out var dims))
                     {
                         if (inputCount == 0)
@@ -119,7 +132,7 @@ internal static partial class OnnxProtobufCodec
                     }
                     break;
                 case 12 when wire == 2:
-                    if (!TryReadLengthDelimited(data, ref pos, out var outBytes)) return false;
+                    if (!TryReadLengthDelimitedBytes(stream, out var outBytes, graphEnd)) return false;
                     if (TryParseValueInfo(outBytes, out var outTensorName, out _))
                     {
                         if (outputCount == 0) outputName = outTensorName;
@@ -127,12 +140,93 @@ internal static partial class OnnxProtobufCodec
                     }
                     break;
                 default:
-                    if (!SkipField(data, ref pos, wire)) return false;
+                    // Skips GraphProto field 5 (initializer weights) and nodes via Stream.Seek without allocating.
+                    if (!SkipField(stream, wire, graphEnd)) return false;
                     break;
             }
         }
+        return stream.Position == graphEnd;
+    }
+
+    private static bool TryReadTag(Stream stream, out int fieldNumber, out int wireType)
+    {
+        fieldNumber = 0; wireType = 0;
+        if (!TryReadVarint(stream, out ulong tag) || tag == 0) return false;
+        fieldNumber = (int)(tag >> 3);
+        wireType = (int)(tag & 0x07);
+        return fieldNumber > 0;
+    }
+
+    private static bool TryReadVarint(Stream stream, out ulong value)
+    {
+        value = 0;
+        int shift = 0;
+        while (shift < 64)
+        {
+            int next = stream.ReadByte();
+            if (next < 0) return false;
+            byte b = (byte)next;
+            value |= (ulong)(b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return true;
+            shift += 7;
+        }
+        return false;
+    }
+
+    private static bool TryReadLengthDelimitedBytes(Stream stream, out byte[] bytes, long? limit = null)
+    {
+        bytes = [];
+        long maxPos = limit ?? stream.Length;
+        if (!TryReadVarint(stream, out ulong len) || len > (ulong)(maxPos - stream.Position) || len > int.MaxValue)
+            return false;
+        int count = (int)len;
+        if (count == 0) return true;
+        bytes = new byte[count];
+        int totalRead = 0;
+        while (totalRead < count)
+        {
+            int read = stream.Read(bytes, totalRead, count - totalRead);
+            if (read <= 0) return false;
+            totalRead += read;
+        }
         return true;
     }
+
+    private static bool SkipField(Stream stream, int wireType, long? limit = null)
+    {
+        long maxPos = limit ?? stream.Length;
+        switch (wireType)
+        {
+            case 0:
+                return TryReadVarint(stream, out _);
+            case 1:
+                if (stream.Position + 8 > maxPos) return false;
+                stream.Seek(8, SeekOrigin.Current);
+                return true;
+            case 2:
+                if (!TryReadVarint(stream, out ulong len) || len > (ulong)(maxPos - stream.Position))
+                    return false;
+                stream.Seek((long)len, SeekOrigin.Current);
+                return true;
+            case 5:
+                if (stream.Position + 4 > maxPos) return false;
+                stream.Seek(4, SeekOrigin.Current);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static int? InferInputSizeFromFileName(string fileName)
+    {
+        var match = ImgSizeFileNameRegex().Match(fileName);
+        if (match.Success && int.TryParse(match.Groups[1].Value, out int size) && size >= 32 && size <= 8192)
+            return size;
+        return null;
+    }
+
+    [GeneratedRegex(@"imgsz(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex ImgSizeFileNameRegex();
 
     private static bool TryParseValueInfo(ReadOnlySpan<byte> data, out string name, out List<long> dims)
     {

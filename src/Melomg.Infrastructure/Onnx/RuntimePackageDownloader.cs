@@ -8,6 +8,16 @@ internal static class RuntimePackageDownloader
 {
     private const long MaxArchiveEntryBytes = 250L * 1024 * 1024;
 
+    internal static HttpClient CreateHttpClient(MelomgStorageOptions options, TimeSpan connectTimeout)
+    {
+        var client = options.HttpMessageHandlerOverride is not null
+            ? new HttpClient(options.HttpMessageHandlerOverride, disposeHandler: false)
+            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = connectTimeout });
+        client.Timeout = TimeSpan.FromMinutes(5);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"melomg/{MelomgVersion.Current}");
+        return client;
+    }
+
     internal static async Task DownloadToFileAsync(
         MelomgStorageOptions options,
         string url,
@@ -16,53 +26,56 @@ internal static class RuntimePackageDownloader
         string? expectedSha256,
         Action<string>? onProgress,
         string label,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HttpClient? sharedClient = null)
     {
-        using var client = options.HttpMessageHandlerOverride is not null
-            ? new HttpClient(options.HttpMessageHandlerOverride, disposeHandler: false)
-            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = connectTimeout });
-
-        client.Timeout = TimeSpan.FromMinutes(5);
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"melomg/{MelomgVersion.Current}");
-
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        long? totalLength = response.Content.Headers.ContentLength;
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-
-        var buffer = new byte[65536];
-        long downloaded = 0;
-        int lastPercentReported = -1, read;
-        await using (var fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+        HttpClient? ownedClient = sharedClient is null ? CreateHttpClient(options, connectTimeout) : null;
+        var client = sharedClient ?? ownedClient!;
+        try
         {
-            while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            long? totalLength = response.Content.Headers.ContentLength;
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+            var buffer = new byte[65536];
+            long downloaded = 0;
+            int lastPercentReported = -1, read;
+            await using (var fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
             {
-                await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                hasher.AppendData(buffer, 0, read);
-                downloaded += read;
-                if (onProgress is not null && totalLength > 0)
+                while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
                 {
-                    int pct = (int)(downloaded * 100 / totalLength.Value);
-                    if (pct >= lastPercentReported + 25 || pct == 100)
+                    await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    hasher.AppendData(buffer, 0, read);
+                    downloaded += read;
+                    if (onProgress is not null && totalLength > 0)
                     {
-                        lastPercentReported = pct;
-                        onProgress($"  {label}: {pct}% ({downloaded / 1024.0 / 1024.0:F1} MB)");
+                        int pct = (int)(downloaded * 100 / totalLength.Value);
+                        if (pct >= lastPercentReported + 25 || pct == 100)
+                        {
+                            lastPercentReported = pct;
+                            onProgress($"  {label}: {pct}% ({downloaded / 1024.0 / 1024.0:F1} MB)");
+                        }
                     }
                 }
             }
-        }
 
-        string actualSha = Convert.ToHexStringLower(hasher.GetHashAndReset());
-        if (string.IsNullOrWhiteSpace(expectedSha256))
-        {
-            if (options.RequirePinnedSha256)
-                throw new InvalidDataException($"{label} SHA-256 digest is not configured; refusing unverified download.");
+            string actualSha = Convert.ToHexStringLower(hasher.GetHashAndReset());
+            if (string.IsNullOrWhiteSpace(expectedSha256))
+            {
+                if (options.RequirePinnedSha256)
+                    throw new InvalidDataException($"{label} SHA-256 digest is not configured; refusing unverified download.");
+            }
+            else if (!string.Equals(actualSha, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"{label} SHA-256 verification failed (got {actualSha}).");
+            }
         }
-        else if (!string.Equals(actualSha, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+        finally
         {
-            throw new InvalidDataException($"{label} SHA-256 verification failed (got {actualSha}).");
+            ownedClient?.Dispose();
         }
     }
 

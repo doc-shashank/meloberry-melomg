@@ -126,7 +126,8 @@ public sealed record PdfIngestionAnalysis(
     IReadOnlyList<DetectedFigureCandidate> Candidates, OnnxModelMetadata ModelUsed,
     double EffectiveConfidenceThreshold, string InferenceEngine = "managed-fallback",
     IReadOnlyList<string>? ScannedVocabPrefixes = null,
-    string? SourceCanonicalPath = null, long? SourceFileSizeBytes = null, DateTimeOffset? SourceLastWriteTimeUtc = null);
+    string? SourceCanonicalPath = null, long? SourceFileSizeBytes = null, DateTimeOffset? SourceLastWriteTimeUtc = null,
+    string? NeuralDiagnostic = null);
 
 public sealed record OnnxRuntimeInstallRequest(string Provider = "directml", bool IncludeModel = true, bool Force = false);
 
@@ -149,7 +150,7 @@ public interface IOnnxRuntimeManager
         OnnxRuntimeInstallRequest request, Action<string>? onProgress = null, CancellationToken cancellationToken = default);
     Task<Result<OnnxRuntimeUninstallResult>> UninstallAsync(bool keepModel = false, CancellationToken cancellationToken = default);
     Task<OnnxRuntimeStatus> EnsureReadyForInferenceAsync(
-        bool allowAutoInstall, Action<string>? onProgress = null, CancellationToken cancellationToken = default);
+        bool allowAutoInstall, Action<string>? onProgress = null, bool requirePretrainedModel = true, CancellationToken cancellationToken = default);
 }
 
 public interface IPdfIngestionEngine
@@ -157,7 +158,7 @@ public interface IPdfIngestionEngine
     Task<Result<SourcePdfIdentity>> ComputeSourcePdfIdentityAsync(
         string pdfPath, CancellationToken cancellationToken = default);
     Task<Result<PdfIngestionAnalysis>> AnalyzePdfAsync(
-        string pdfPath, OnnxModelProfile modelProfile, double? confidenceOverride = null, CancellationToken cancellationToken = default);
+        string pdfPath, OnnxModelProfile modelProfile, double? confidenceOverride = null, OnnxRuntimeStatus? precomputedRuntimeStatus = null, CancellationToken cancellationToken = default);
     Task<Result> InitializeWorkspaceAsync(string workspaceDirectory, CancellationToken cancellationToken = default);
     Task<Result<string>> MovePdfToProjectDirectoryAsync(string sourcePdfPath, string projectDirectory, CancellationToken cancellationToken = default);
     Task<Result> VerifyPdfIntegrityAsync(string storedPdfPath, string expectedSha256, CancellationToken cancellationToken = default);
@@ -179,4 +180,25 @@ public interface IFigureImageExtractor
     Task<Result<string>> WriteManifestAsync(
         PdfDocument document, IReadOnlyList<ExtractedFigureArtifact> artifacts, string outputDirectory, CancellationToken cancellationToken = default);
     Task<Result> VerifyExtractedImageAsync(string imagePath, CancellationToken cancellationToken = default);
+}
+
+public sealed record CacheStatusDto(
+    int CachedDocumentCount,
+    int OrphanTempCount,
+    int StaleRegistryCount,
+    long TotalBytes,
+    string CacheDirectory);
+
+public sealed record CacheClearResultDto(
+    int RemovedDocuments,
+    int RemovedTempDirs,
+    int PrunedRegistryEntries,
+    long FreedBytes,
+    string CacheDirectory);
+
+public interface IDocumentCacheStore
+{
+    string GetDocumentCacheRootDirectory();
+    Task<CacheStatusDto> GetCacheStatusAsync(CancellationToken cancellationToken = default);
+    Task<CacheClearResultDto> ClearCacheAsync(bool includeProjects = false, CancellationToken cancellationToken = default);
 }

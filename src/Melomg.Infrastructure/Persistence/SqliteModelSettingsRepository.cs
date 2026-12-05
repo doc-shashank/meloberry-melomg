@@ -22,7 +22,6 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
             if (_initialized && File.Exists(options.SettingsDbPath)) return;
 
             Directory.CreateDirectory(options.AppDataDirectory);
-            await onnxEngine.EnsureBuiltInModelExistsAsync(cancellationToken);
 
             await using var conn = OpenSettingsConnection();
             await conn.OpenAsync(cancellationToken);
@@ -104,7 +103,12 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
     }
 
     public SqliteConnection OpenSettingsConnection() =>
-        new($"Data Source={options.SettingsDbPath};Pooling=False;Default Timeout=5");
+        new(new SqliteConnectionStringBuilder
+        {
+            DataSource = options.SettingsDbPath,
+            Pooling = false,
+            DefaultTimeout = 5
+        }.ToString());
 
     internal static async Task ConfigurePragmasAsync(SqliteConnection conn, CancellationToken ct, bool enableWal = true)
     {
@@ -135,12 +139,15 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
             return await onnxEngine.GetBuiltInDefaultProfileAsync(cancellationToken);
 
         bool isBuiltIn = reader.GetInt32(2) != 0;
-        string modelPath = isBuiltIn ? options.BuiltInModelPath : reader.GetString(1);
+        string modelName = reader.GetString(0);
+        if (isBuiltIn && string.Equals(modelName, OnnxModelProfile.LegacyBuiltInModelFileName, StringComparison.OrdinalIgnoreCase))
+            modelName = OnnxModelProfile.BuiltInModelName;
+        string modelPath = isBuiltIn ? string.Empty : reader.GetString(1);
         var classes = JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListString)
             ?? ["figure", "diagram", "chart"];
 
         return OnnxModelProfile.Rehydrate(
-            reader.GetString(0), modelPath, isBuiltIn, reader.GetDouble(3), reader.GetDouble(4),
+            modelName, modelPath, isBuiltIn, reader.GetDouble(3), reader.GetDouble(4),
             reader.GetInt32(5), reader.GetInt32(6), reader.GetInt32(7), reader.GetInt64(8), classes);
     }
 

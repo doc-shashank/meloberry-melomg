@@ -10,8 +10,10 @@ public sealed class MelomgStorageOptions
 
     public string AppDataDirectory { get; set; } = ResolveDefaultAppDataDirectory();
     public string SettingsDbPath => Path.Combine(AppDataDirectory, "melomg_settings.db");
+    public string CacheDirectory => Path.Combine(AppDataDirectory, "cache");
+    public string DocumentCacheDirectory => Path.Combine(CacheDirectory, "docs");
     public string ModelsDirectory => Path.Combine(AppDataDirectory, "models");
-    public string BuiltInModelPath => Path.Combine(ModelsDirectory, OnnxModelProfile.BuiltInModelName);
+    public string BuiltInModelPath => Path.Combine(ModelsDirectory, OnnxModelProfile.LegacyBuiltInModelFileName);
     public string PretrainedModelPath => Path.Combine(ModelsDirectory, OnnxModelProfile.PretrainedModelName);
     public string RuntimeBaseDirectory => Path.Combine(AppDataDirectory, "runtime");
     public string RuntimeRootDirectory => Path.Combine(RuntimeBaseDirectory, "onnxruntime", "win-x64");
@@ -44,13 +46,78 @@ public sealed class MelomgStorageOptions
     public TimeSpan AutoInstallConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
     public HttpMessageHandler? HttpMessageHandlerOverride { get; set; }
 
+    internal static string DefaultUnoverriddenAppDataDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meloberry", "melomg");
+
     private static string ResolveDefaultAppDataDirectory()
     {
         var overrideDir = Environment.GetEnvironmentVariable("MELOMG_APP_DATA")
             ?? Environment.GetEnvironmentVariable("MELOMG_APPDATA");
         return !string.IsNullOrWhiteSpace(overrideDir)
             ? Path.GetFullPath(overrideDir)
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meloberry");
+            : DefaultUnoverriddenAppDataDirectory;
+    }
+
+    internal void TryMigrateLegacyAppDataIfNeeded()
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MELOMG_APP_DATA")) ||
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MELOMG_APPDATA")))
+        {
+            return;
+        }
+
+        if (!string.Equals(
+                Path.GetFullPath(AppDataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                Path.GetFullPath(DefaultUnoverriddenAppDataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string legacyRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meloberry");
+        if (!Directory.Exists(legacyRoot))
+            return;
+
+        try
+        {
+            string legacyOrtDir = Path.Combine(legacyRoot, "runtime", "onnxruntime");
+            string targetOrtDir = Path.Combine(AppDataDirectory, "runtime", "onnxruntime");
+            if (Directory.Exists(legacyOrtDir) && !Directory.Exists(targetOrtDir))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(targetOrtDir)!);
+                Directory.Move(legacyOrtDir, targetOrtDir);
+            }
+        }
+        catch { }
+
+        try
+        {
+            string legacyPretrained = Path.Combine(legacyRoot, "models", OnnxModelProfile.PretrainedModelName);
+            if (File.Exists(legacyPretrained) && !File.Exists(PretrainedModelPath))
+            {
+                Directory.CreateDirectory(ModelsDirectory);
+                File.Move(legacyPretrained, PretrainedModelPath);
+            }
+        }
+        catch { }
+
+        try
+        {
+            string legacySettings = Path.Combine(legacyRoot, "melomg_settings.db");
+            if (File.Exists(legacySettings) && !File.Exists(SettingsDbPath))
+            {
+                Directory.CreateDirectory(AppDataDirectory);
+                File.Move(legacySettings, SettingsDbPath);
+                foreach (var suffix in new[] { "-wal", "-shm" })
+                {
+                    string legacySidecar = legacySettings + suffix;
+                    string targetSidecar = SettingsDbPath + suffix;
+                    if (File.Exists(legacySidecar) && !File.Exists(targetSidecar))
+                        File.Move(legacySidecar, targetSidecar);
+                }
+            }
+        }
+        catch { }
     }
 }
 

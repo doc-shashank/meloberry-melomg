@@ -41,14 +41,17 @@ internal static class ModelResolutionHelper
         IOnnxRuntimeManager runtimeManager, IModelSettingsRepository modelSettings,
         IOnnxModelInspector modelInspector, IPdfIngestionEngine pdfEngine, CancellationToken cancellationToken)
     {
-        var runtimeStatus = await runtimeManager.EnsureReadyForInferenceAsync(allowAutoInstall: !offline, cancellationToken: cancellationToken);
+        var runtimeStatus = await runtimeManager.EnsureReadyForInferenceAsync(
+            allowAutoInstall: !offline,
+            requirePretrainedModel: string.IsNullOrWhiteSpace(modelPath),
+            cancellationToken: cancellationToken);
         if (string.IsNullOrWhiteSpace(modelPath))
             await RuntimeModelActivationHelper.TryPromotePretrainedModelAsync(modelSettings, modelInspector, runtimeStatus, cancellationToken);
 
         var modelResult = await ResolveEffectiveModelAsync(modelPath, confidenceThreshold, modelSettings, modelInspector, cancellationToken);
         if (!modelResult.IsSuccess) return modelResult.Error!;
 
-        return await pdfEngine.AnalyzePdfAsync(fullPdfPath, modelResult.Value, confidenceThreshold, cancellationToken);
+        return await pdfEngine.AnalyzePdfAsync(fullPdfPath, modelResult.Value, confidenceThreshold, runtimeStatus, cancellationToken);
     }
 }
 
@@ -77,7 +80,17 @@ internal static class RuntimeModelActivationHelper
         OnnxRuntimeStatus status, IModelSettingsRepository modelSettings, CancellationToken cancellationToken)
     {
         var active = await modelSettings.GetActiveModelProfileAsync(cancellationToken);
-        return status with { ActiveModelName = active.ModelName, ActiveModelPath = active.ModelPath };
+        bool hasNeuralModel = status.IsInstalled &&
+                              !active.IsBuiltIn &&
+                              !string.IsNullOrWhiteSpace(active.ModelPath) &&
+                              File.Exists(active.ModelPath);
+        string effectiveEngine = hasNeuralModel ? status.ActiveInferenceEngine : "managed-fallback";
+        return status with
+        {
+            ActiveModelName = active.ModelName,
+            ActiveModelPath = active.ModelPath,
+            ActiveInferenceEngine = effectiveEngine
+        };
     }
 }
 
@@ -102,7 +115,11 @@ public sealed class GetModelInfoHandler(
     internal static ModelInfoResponse ToResponse(OnnxModelProfile profile, OnnxRuntimeStatus? status = null)
     {
         bool rtInstalled = status?.IsInstalled ?? false;
-        string engine = rtInstalled && !profile.IsBuiltIn ? status!.ActiveInferenceEngine : "managed-fallback";
+        bool hasNeuralModel = rtInstalled &&
+                              !profile.IsBuiltIn &&
+                              !string.IsNullOrWhiteSpace(profile.ModelPath) &&
+                              File.Exists(profile.ModelPath);
+        string engine = hasNeuralModel ? status!.ActiveInferenceEngine : "managed-fallback";
         return new ModelInfoResponse(
             profile.ModelName, profile.ModelPath, profile.IsBuiltIn, profile.ConfidenceThreshold, profile.IouThreshold,
             profile.InputWidth, profile.InputHeight, profile.OpsetVersion, profile.IrVersion, profile.SupportedClasses,
@@ -185,8 +202,8 @@ public sealed class InstallRuntimeHandler(
 
         await RuntimeModelActivationHelper.TryPromotePretrainedModelAsync(modelSettings, modelInspector, installResult.Value, cancellationToken);
 
-        var updated = await runtimeManager.GetStatusAsync(cancellationToken);
-        return Result<OnnxRuntimeStatus>.Success(await RuntimeModelActivationHelper.EnrichStatusAsync(updated, modelSettings, cancellationToken));
+        return Result<OnnxRuntimeStatus>.Success(
+            await RuntimeModelActivationHelper.EnrichStatusAsync(installResult.Value, modelSettings, cancellationToken));
     }
 }
 

@@ -49,7 +49,8 @@ public sealed class IngestPdfHandler(
     IOnnxModelInspector modelInspector,
     IPdfIngestionEngine pdfEngine,
     IDocumentWorkspaceRepository repository,
-    IOnnxRuntimeManager runtimeManager)
+    IOnnxRuntimeManager runtimeManager,
+    IDocumentCacheStore cacheStore)
 {
     public async Task<Result<IngestPdfResponse>> HandleAsync(IngestPdfCommand command, CancellationToken cancellationToken = default)
     {
@@ -103,7 +104,7 @@ public sealed class IngestPdfHandler(
         var analysis = analysisResult.Value;
         var docId = idGenerator.NewDocumentId();
         string baseWorkspaceRoot = string.IsNullOrWhiteSpace(command.OutputDirectory)
-            ? Path.Combine(workingDirectoryProvider.GetCurrentDirectory(), ".meloberry", "melomg")
+            ? cacheStore.GetDocumentCacheRootDirectory()
             : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
         var workspaceDir = Path.Combine(baseWorkspaceRoot, docId);
 
@@ -216,6 +217,7 @@ public sealed class IngestPdfHandler(
             runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
 
+        bool projectDirExisted = workingDirectoryProvider.DirectoryExists(projectDir);
         var moveResult = await pdfEngine.MovePdfToProjectDirectoryAsync(fullPdfPath, projectDir, cancellationToken);
         if (!moveResult.IsSuccess) return moveResult.Error!;
 
@@ -224,13 +226,32 @@ public sealed class IngestPdfHandler(
 
         void TryRollbackMovedPdf()
         {
-            if (!movedFromSource) return;
-            try
+            if (movedFromSource)
             {
-                if (File.Exists(movedPdfPath) && !File.Exists(fullPdfPath))
-                    File.Move(movedPdfPath, fullPdfPath);
+                try
+                {
+                    if (File.Exists(movedPdfPath) && !File.Exists(fullPdfPath))
+                        File.Move(movedPdfPath, fullPdfPath);
+                }
+                catch { }
             }
-            catch { }
+
+            if (!projectDirExisted && Directory.Exists(projectDir))
+            {
+                try
+                {
+                    foreach (var dbFile in Directory.EnumerateFiles(projectDir, "Doc_*.db*"))
+                    {
+                        try { File.Delete(dbFile); } catch { }
+                    }
+                    string figsDir = Path.Combine(projectDir, "figures");
+                    if (Directory.Exists(figsDir) && !Directory.EnumerateFileSystemEntries(figsDir).Any())
+                        Directory.Delete(figsDir, recursive: false);
+                    if (!Directory.EnumerateFileSystemEntries(projectDir).Any())
+                        Directory.Delete(projectDir, recursive: false);
+                }
+                catch { }
+            }
         }
 
         try

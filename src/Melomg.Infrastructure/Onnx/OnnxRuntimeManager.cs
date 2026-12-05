@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Melomg.Application.Abstractions;
 using Melomg.Domain.Common;
@@ -12,6 +15,7 @@ namespace Melomg.Infrastructure.Onnx;
 public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
 {
     private const string PendingCleanupFileName = ".pending_cleanup";
+    private static readonly ConcurrentDictionary<(string Path, long Length, long MtimeTicks), string> Sha256Cache = new();
 
     private readonly MelomgStorageOptions _options;
     private readonly OnnxProtobufEngine _onnxEngine;
@@ -34,11 +38,14 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
     }
 
     public async Task<OnnxRuntimeStatus> EnsureReadyForInferenceAsync(
-        bool allowAutoInstall, Action<string>? onProgress = null, CancellationToken cancellationToken = default)
+        bool allowAutoInstall, Action<string>? onProgress = null, bool requirePretrainedModel = true, CancellationToken cancellationToken = default)
     {
         var status = ReadCurrentStatusInternal();
-        if (status.IsInstalled || !allowAutoInstall || !_options.AutoInstallRuntime || _autoInstallFailedInProcess)
+        if ((status.IsInstalled && (!requirePretrainedModel || status.PretrainedModelInstalled)) ||
+            !allowAutoInstall || !_options.AutoInstallRuntime || _autoInstallFailedInProcess)
+        {
             return status;
+        }
 
         var overallTimeout = TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, (_options.AutoInstallConnectTimeout * 6).Ticks));
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -46,9 +53,12 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
 
         try
         {
-            onProgress?.Invoke($"ONNX Runtime not found in '{_options.RuntimeRootDirectory}'. Downloading ({_options.DefaultRuntimeProvider})...");
+            string progressMsg = status.IsInstalled
+                ? $"DocLayout-YOLO model not found in '{_options.ModelsDirectory}'. Downloading pretrained model..."
+                : $"ONNX Runtime not found in '{_options.RuntimeRootDirectory}'. Downloading ({_options.DefaultRuntimeProvider})...";
+            onProgress?.Invoke(progressMsg);
             var res = await InstallAsync(
-                new OnnxRuntimeInstallRequest(_options.DefaultRuntimeProvider, IncludeModel: true, Force: false), onProgress, cts.Token);
+                new OnnxRuntimeInstallRequest(_options.DefaultRuntimeProvider, IncludeModel: requirePretrainedModel, Force: false), onProgress, cts.Token);
             if (res.IsSuccess) return res.Value;
             _autoInstallFailedInProcess = true;
             return status with { DiagnosticMessage = res.Error?.Description };
@@ -71,14 +81,16 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            TryFlushPendingCleanup();
+            using var crossProcessLock = AcquireCrossProcessLock(cancellationToken);
+            using var sharedHttp = RuntimePackageDownloader.CreateHttpClient(_options, _options.AutoInstallConnectTimeout);
+            TryFlushPendingCleanupCore();
 
             var existing = ReadCurrentStatusInternal();
             if (existing.IsInstalled && string.Equals(existing.InstalledProvider, provider, StringComparison.OrdinalIgnoreCase) && !request.Force)
             {
-                if (request.IncludeModel && !existing.PretrainedModelInstalled)
+                if (request.IncludeModel && !VerifyPretrainedModelOnDisk())
                 {
-                    var modelOnlyRes = await DownloadAndValidatePretrainedModelAsync(onProgress, cancellationToken);
+                    var modelOnlyRes = await DownloadAndValidatePretrainedModelAsync(onProgress, sharedHttp, cancellationToken);
                     if (!modelOnlyRes.IsSuccess) return modelOnlyRes.Error!;
                 }
                 return Result<OnnxRuntimeStatus>.Success(ReadCurrentStatusInternal());
@@ -125,7 +137,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 string? expectedRuntimeSha = provider == "directml" ? _options.ExpectedDirectMlRuntimeSha256 : _options.ExpectedCpuRuntimeSha256;
 
                 string ortNupkgPath = Path.Combine(downloadsDir, "ort.nupkg");
-                await RuntimePackageDownloader.DownloadToFileAsync(_options, pkgUrl, ortNupkgPath, _options.AutoInstallConnectTimeout, expectedRuntimeSha, onProgress, "ONNX Runtime", cancellationToken);
+                await RuntimePackageDownloader.DownloadToFileAsync(_options, pkgUrl, ortNupkgPath, _options.AutoInstallConnectTimeout, expectedRuntimeSha, onProgress, "ONNX Runtime", cancellationToken, sharedHttp);
                 RuntimePackageDownloader.ExtractMatchingFilesFromZip(
                     ortNupkgPath,
                     e => { var n = e.FullName.Replace('\\', '/'); return n.Contains("runtimes/win-x64/native/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase); },
@@ -135,7 +147,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 {
                     onProgress?.Invoke($"Downloading Microsoft DirectML v{MelomgStorageOptions.PinnedDirectMlVersion} redistributable...");
                     string dmlNupkgPath = Path.Combine(downloadsDir, "dml.nupkg");
-                    await RuntimePackageDownloader.DownloadToFileAsync(_options, _options.DirectMlRedistPackageUrl, dmlNupkgPath, _options.AutoInstallConnectTimeout, _options.ExpectedDirectMlRedistSha256, onProgress, "DirectML", cancellationToken);
+                    await RuntimePackageDownloader.DownloadToFileAsync(_options, _options.DirectMlRedistPackageUrl, dmlNupkgPath, _options.AutoInstallConnectTimeout, _options.ExpectedDirectMlRedistSha256, onProgress, "DirectML", cancellationToken, sharedHttp);
                     RuntimePackageDownloader.ExtractMatchingFilesFromZip(
                         dmlNupkgPath,
                         e => { var n = e.FullName.Replace('\\', '/'); return string.Equals(Path.GetFileName(n), "DirectML.dll", StringComparison.OrdinalIgnoreCase) && (n.Contains("x64-win", StringComparison.OrdinalIgnoreCase) || n.Contains("win-x64", StringComparison.OrdinalIgnoreCase)); },
@@ -174,10 +186,19 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
 
                 Directory.Move(stagingDir, targetVersionDir);
 
-                await File.WriteAllTextAsync(
-                    _options.RuntimeManifestPath,
-                    JsonSerializer.Serialize(new OnnxRuntimeManifest(version, provider, TimeProvider.System.GetUtcNow(), manifestFiles), RuntimeManifestJsonContext.Default.OnnxRuntimeManifest),
-                    cancellationToken);
+                string tmpManifest = Path.Combine(_options.RuntimeRootDirectory, $".manifest.{Guid.NewGuid():N}.tmp");
+                try
+                {
+                    await File.WriteAllTextAsync(
+                        tmpManifest,
+                        JsonSerializer.Serialize(new OnnxRuntimeManifest(version, provider, TimeProvider.System.GetUtcNow(), manifestFiles), RuntimeManifestJsonContext.Default.OnnxRuntimeManifest),
+                        cancellationToken);
+                    File.Move(tmpManifest, _options.RuntimeManifestPath, overwrite: true);
+                }
+                finally
+                {
+                    TryDeleteFileSilent(tmpManifest);
+                }
 
                 if (_options.VerifyNativeLoadOnInstall && !_sessionHost.TryEnsureLoaded(targetVersionDir, provider, out var loadErr))
                 {
@@ -185,10 +206,15 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                     return RuntimeErrors.LoadFailed(loadErr ?? "Unknown native load error.");
                 }
 
-                if (request.IncludeModel && (request.Force || !File.Exists(_options.PretrainedModelPath)))
+                if (request.IncludeModel)
                 {
-                    var modelRes = await DownloadAndValidatePretrainedModelAsync(onProgress, cancellationToken);
-                    if (!modelRes.IsSuccess) { RollbackTarget(); return modelRes.Error!; }
+                    bool modelValidOnDisk = VerifyPretrainedModelOnDisk();
+                    bool needModelDownload = !modelValidOnDisk || (request.Force && string.IsNullOrWhiteSpace(_options.ExpectedPretrainedModelSha256));
+                    if (needModelDownload)
+                    {
+                        var modelRes = await DownloadAndValidatePretrainedModelAsync(onProgress, sharedHttp, cancellationToken);
+                        if (!modelRes.IsSuccess) { RollbackTarget(); return modelRes.Error!; }
+                    }
                 }
 
                 installSucceeded = true;
@@ -215,6 +241,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            using var crossProcessLock = AcquireCrossProcessLock(cancellationToken);
             _sessionHost.UnloadAllForUninstall();
             _autoInstallFailedInProcess = false;
 
@@ -269,8 +296,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
 
     private OnnxRuntimeStatus ReadCurrentStatusInternal()
     {
-        bool pretrainedExists = File.Exists(_options.PretrainedModelPath);
-        long modelBytes = pretrainedExists ? new FileInfo(_options.PretrainedModelPath).Length : 0;
+        bool pretrainedExists = VerifyPretrainedModelOnDisk();
+        long modelBytes = File.Exists(_options.PretrainedModelPath) ? new FileInfo(_options.PretrainedModelPath).Length : 0;
 
         OnnxRuntimeManifest? manifest = null;
         if (File.Exists(_options.RuntimeManifestPath))
@@ -327,7 +354,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 if (!File.Exists(full)) { allDllsPresent = false; continue; }
 
                 long sz = new FileInfo(full).Length;
-                string actualSha = RuntimePackageDownloader.ComputeSha256Hex(full);
+                string actualSha = GetCachedSha256Hex(full);
                 if ((mf.SizeBytes > 0 && sz != mf.SizeBytes) ||
                     (!string.IsNullOrWhiteSpace(mf.Sha256) && !string.Equals(actualSha, mf.Sha256, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -362,7 +389,8 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 : "One or more runtime DLLs are missing; run 'melomg runtime install --force'."));
     }
 
-    private async Task<Result> DownloadAndValidatePretrainedModelAsync(Action<string>? onProgress, CancellationToken cancellationToken)
+    private async Task<Result> DownloadAndValidatePretrainedModelAsync(
+        Action<string>? onProgress, HttpClient? sharedHttp, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_options.ModelsDirectory);
         string tempPart = Path.Combine(_options.ModelsDirectory, $".doclayout-{Guid.NewGuid():N}.part");
@@ -370,19 +398,97 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
         {
             onProgress?.Invoke($"Downloading DocLayout-YOLO ONNX model ({Domain.Models.OnnxModelProfile.PretrainedModelName})...");
             await RuntimePackageDownloader.DownloadToFileAsync(
-                _options, _options.PretrainedModelDownloadUrl, tempPart, TimeSpan.FromSeconds(120),
-                _options.ExpectedPretrainedModelSha256, onProgress, "DocLayout-YOLO model", cancellationToken);
+                _options, _options.PretrainedModelDownloadUrl, tempPart, _options.AutoInstallConnectTimeout,
+                _options.ExpectedPretrainedModelSha256, onProgress, "DocLayout-YOLO model", cancellationToken, sharedHttp);
 
             var inspected = await _onnxEngine.InspectAndValidateModelAsync(tempPart, cancellationToken);
             if (!inspected.IsSuccess) return inspected.Error!;
 
-            if (File.Exists(_options.PretrainedModelPath)) File.Delete(_options.PretrainedModelPath);
-            File.Move(tempPart, _options.PretrainedModelPath);
+            File.Move(tempPart, _options.PretrainedModelPath, overwrite: true);
             return Result.Success();
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { return RuntimeErrors.InstallFailed($"Failed downloading pretrained model: {ex.Message}"); }
         finally { TryDeleteFileSilent(tempPart); }
+    }
+
+    private bool VerifyPretrainedModelOnDisk()
+    {
+        try
+        {
+            var fi = new FileInfo(_options.PretrainedModelPath);
+            if (!fi.Exists || fi.Length < 12) return false;
+
+            if (!string.IsNullOrWhiteSpace(_options.ExpectedPretrainedModelSha256))
+            {
+                string actualSha = GetCachedSha256Hex(_options.PretrainedModelPath);
+                if (!string.Equals(actualSha, _options.ExpectedPretrainedModelSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+
+            using var fs = new FileStream(_options.PretrainedModelPath, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: false);
+            return OnnxProtobufCodec.TryParseOnnxModelProto(fs, _options.PretrainedModelPath, isBuiltIn: false).IsSuccess;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string GetCachedSha256Hex(string filePath)
+    {
+        var fi = new FileInfo(filePath);
+        var key = (Path.GetFullPath(filePath), fi.Length, fi.LastWriteTimeUtc.Ticks);
+        return Sha256Cache.GetOrAdd(key, static k => RuntimePackageDownloader.ComputeSha256Hex(k.Path));
+    }
+
+    private IDisposable? AcquireCrossProcessLock(CancellationToken cancellationToken, TimeSpan? waitTimeout = null)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+
+        Semaphore? sem = null;
+        try
+        {
+            string normalized = Path.GetFullPath(_options.AppDataDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .ToLowerInvariant();
+            string sha8 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)))[..8];
+            sem = new Semaphore(1, 1, $"Local\\Melomg.RuntimeInstall.{sha8}");
+            long startTicks = waitTimeout.HasValue ? Environment.TickCount64 : 0;
+            while (!sem.WaitOne(200))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (waitTimeout.HasValue &&
+                    Environment.TickCount64 - startTicks >= waitTimeout.Value.TotalMilliseconds)
+                {
+                    sem.Dispose();
+                    return null;
+                }
+            }
+            var acquired = sem;
+            sem = null;
+            return new SemaphoreReleaser(acquired);
+        }
+        catch (OperationCanceledException)
+        {
+            sem?.Dispose();
+            throw;
+        }
+        catch
+        {
+            sem?.Dispose();
+            return null;
+        }
+    }
+
+    private sealed class SemaphoreReleaser(Semaphore semaphore) : IDisposable
+    {
+        public void Dispose()
+        {
+            try { semaphore.Release(); } catch { }
+            semaphore.Dispose();
+        }
     }
 
     internal static bool IsPathInsideDirectory(string candidatePath, string rootDirectory) =>
@@ -395,6 +501,14 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
     }
 
     private void TryFlushPendingCleanup()
+    {
+        if (!File.Exists(PendingCleanupFilePath)) return;
+        using var crossProcessLock = AcquireCrossProcessLock(CancellationToken.None, TimeSpan.FromSeconds(3));
+        if (OperatingSystem.IsWindows() && crossProcessLock is null) return;
+        TryFlushPendingCleanupCore();
+    }
+
+    private void TryFlushPendingCleanupCore()
     {
         try
         {

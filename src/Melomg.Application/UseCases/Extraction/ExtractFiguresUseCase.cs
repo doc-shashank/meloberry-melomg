@@ -61,7 +61,8 @@ public sealed class ExtractFiguresHandler(
     IOnnxModelInspector modelInspector,
     IPdfIngestionEngine pdfEngine,
     IOnnxRuntimeManager runtimeManager,
-    IQaOverlayStore qaOverlayStore)
+    IQaOverlayStore qaOverlayStore,
+    IDocumentCacheStore cacheStore)
 {
     public async Task<Result<ExtractFiguresResponse>> HandleAsync(ExtractFiguresCommand command, CancellationToken cancellationToken = default)
     {
@@ -118,7 +119,9 @@ public sealed class ExtractFiguresHandler(
             return FigureErrors.NoFiguresMatch(target);
 
         string outDir = string.IsNullOrWhiteSpace(command.OutputDirectory)
-            ? Path.Combine(workspaceStorageDir, "figures")
+            ? (document.Mode == WorkspaceMode.Project
+                ? Path.Combine(workspaceStorageDir, "figures")
+                : workingDirectoryProvider.GetCurrentDirectory())
             : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
 
         var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);
@@ -130,7 +133,9 @@ public sealed class ExtractFiguresHandler(
 
         if (command.RetainDatabase && !document.RetainDatabase) document.EnableDatabaseRetention();
 
-        await repository.SaveDocumentAsync(document, cancellationToken);
+        bool retainDatabase = document.Mode == WorkspaceMode.Project || document.RetainDatabase || command.RetainDatabase;
+        if (retainDatabase)
+            await repository.SaveDocumentAsync(document, cancellationToken);
 
         string? manifestPath = null;
         if (options.EmitManifest)
@@ -141,7 +146,6 @@ public sealed class ExtractFiguresHandler(
         }
 
         int cleanedOverlays = !command.KeepOverlay ? qaOverlayStore.Cleanup(workspaceStorageDir) : 0;
-        bool retainDatabase = document.Mode == WorkspaceMode.Project || document.RetainDatabase || command.RetainDatabase;
         if (!retainDatabase) await repository.DiscardWorkspaceDatabaseAsync(document.Id, cancellationToken);
 
         return new ExtractFiguresResponse(
@@ -183,7 +187,20 @@ public sealed class ExtractFiguresHandler(
                 (!command.ConfidenceThreshold.HasValue ||
                  Math.Abs(existingMatch.Document.ConfidenceThreshold - command.ConfidenceThreshold.Value) < 0.0001))
             {
-                return await ExtractFromExistingDocumentAsync(existingMatch, command, options, reusedExisting: true, cancellationToken);
+                var activeProfile = await modelSettings.GetActiveModelProfileAsync(cancellationToken);
+                bool modelMatches = string.Equals(existingMatch.Document.ModelName, activeProfile.ModelName, StringComparison.OrdinalIgnoreCase);
+                bool integrityOk = modelMatches;
+                if (integrityOk && !string.Equals(
+                    Path.GetFullPath(existingMatch.Document.StoredPdfPath),
+                    Path.GetFullPath(identity.CanonicalPath),
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    var verifyRes = await pdfEngine.VerifyPdfIntegrityAsync(existingMatch.Document.StoredPdfPath, identity.Sha256, cancellationToken);
+                    integrityOk = verifyRes.IsSuccess;
+                }
+
+                if (integrityOk)
+                    return await ExtractFromExistingDocumentAsync(existingMatch, command, options, reusedExisting: true, cancellationToken);
             }
         }
 
@@ -195,7 +212,7 @@ public sealed class ExtractFiguresHandler(
         var analysis = analysisResult.Value;
         string docId = idGenerator.NewDocumentId();
         string tempWorkspace = command.RetainDatabase
-            ? Path.Combine(workingDirectoryProvider.GetCurrentDirectory(), ".meloberry", "melomg", docId)
+            ? Path.Combine(cacheStore.GetDocumentCacheRootDirectory(), docId)
             : Path.Combine(Path.GetTempPath(), $"melomg_oneshot_{docId}");
 
         bool persisted = false;
@@ -224,7 +241,7 @@ public sealed class ExtractFiguresHandler(
             }
 
             string outDir = string.IsNullOrWhiteSpace(command.OutputDirectory)
-                ? (command.RetainDatabase ? Path.Combine(tempWorkspace, "figures") : workingDirectoryProvider.GetCurrentDirectory())
+                ? workingDirectoryProvider.GetCurrentDirectory()
                 : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
 
             var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);
@@ -283,7 +300,9 @@ public sealed class ExtractFiguresHandler(
             return FigureErrors.NoFiguresMatch(string.Join(",", command.Selectors!));
 
         string outDir = string.IsNullOrWhiteSpace(command.OutputDirectory)
-            ? Path.Combine(lookup.StorageDirectory, "figures")
+            ? (document.Mode == WorkspaceMode.Project
+                ? Path.Combine(lookup.StorageDirectory, "figures")
+                : workingDirectoryProvider.GetCurrentDirectory())
             : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
 
         var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);

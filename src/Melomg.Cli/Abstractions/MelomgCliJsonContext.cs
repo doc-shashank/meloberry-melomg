@@ -90,6 +90,8 @@ internal sealed record AddFigureJsonInput(
 [JsonSerializable(typeof(CliJsonEnvelope<ModelInfoResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<OnnxRuntimeStatus>))]
 [JsonSerializable(typeof(CliJsonEnvelope<OnnxRuntimeUninstallResult>))]
+[JsonSerializable(typeof(CliJsonEnvelope<CacheStatusDto>))]
+[JsonSerializable(typeof(CliJsonEnvelope<CacheClearResultDto>))]
 [JsonSerializable(typeof(CliJsonEnvelope<LintReportResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<AddManualFigureResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<PatchTargetResponse>))]

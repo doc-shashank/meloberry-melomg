@@ -34,6 +34,8 @@ public static class DependencyInjection
             .AddScoped<GetRuntimeStatusHandler>()
             .AddScoped<InstallRuntimeHandler>()
             .AddScoped<UninstallRuntimeHandler>()
+            .AddScoped<GetCacheStatusHandler>()
+            .AddScoped<ClearCacheHandler>()
             .AddScoped<LintDocumentHandler>();
 
         return services;

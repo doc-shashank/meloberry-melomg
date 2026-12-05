@@ -14,13 +14,8 @@ public sealed record OnnxRawDetection(
 /// </summary>
 public sealed class OnnxProtobufEngine(MelomgStorageOptions options) : IOnnxModelInspector
 {
-    private readonly SemaphoreSlim _initLock = new(1, 1);
-
-    public async Task<OnnxModelProfile> GetBuiltInDefaultProfileAsync(CancellationToken cancellationToken = default)
-    {
-        await EnsureBuiltInModelExistsAsync(cancellationToken);
-        return OnnxModelProfile.CreateDefault(options.BuiltInModelPath);
-    }
+    public Task<OnnxModelProfile> GetBuiltInDefaultProfileAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(OnnxModelProfile.CreateDefault());
 
     public async Task<Result<OnnxModelMetadata>> InspectAndValidateModelAsync(string modelPath, CancellationToken cancellationToken = default)
     {
@@ -28,64 +23,17 @@ public sealed class OnnxProtobufEngine(MelomgStorageOptions options) : IOnnxMode
         var fullPath = Path.GetFullPath(modelPath.Trim());
         if (!File.Exists(fullPath)) return ModelErrors.NotFound(fullPath);
 
-        byte[] bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken);
-        if (bytes.Length < 12)
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 8192, useAsync: false);
+        if (fs.Length < 12)
             return ModelErrors.InvalidModelFormat(fullPath, "File is too small to be a valid ONNX protobuf model.");
 
-        return OnnxProtobufCodec.TryParseOnnxModelProto(
-            bytes,
-            fullPath,
-            string.Equals(fullPath, Path.GetFullPath(options.BuiltInModelPath), StringComparison.OrdinalIgnoreCase));
+        _ = options;
+        return OnnxProtobufCodec.TryParseOnnxModelProto(fs, fullPath, isBuiltIn: false);
     }
 
-    public async Task EnsureBuiltInModelExistsAsync(CancellationToken cancellationToken = default)
-    {
-        if (await IsValidBuiltInModelOnDiskAsync(cancellationToken))
-            return;
-
-        await _initLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (await IsValidBuiltInModelOnDiskAsync(cancellationToken))
-                return;
-
-            Directory.CreateDirectory(options.ModelsDirectory);
-            string tempModelPath = Path.Combine(
-                options.ModelsDirectory,
-                $".{Path.GetFileName(options.BuiltInModelPath)}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                await File.WriteAllBytesAsync(tempModelPath, OnnxProtobufCodec.BuildCompactDocLayoutOnnxModel(), cancellationToken);
-                try
-                {
-                    File.Move(tempModelPath, options.BuiltInModelPath, overwrite: true);
-                }
-                catch (IOException) when (File.Exists(options.BuiltInModelPath))
-                {
-                    // Another concurrent process wrote the built-in model simultaneously.
-                }
-            }
-            finally
-            {
-                try { if (File.Exists(tempModelPath)) File.Delete(tempModelPath); } catch { }
-            }
-        }
-        finally { _initLock.Release(); }
-    }
-
-    private async Task<bool> IsValidBuiltInModelOnDiskAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (!File.Exists(options.BuiltInModelPath)) return false;
-            byte[] existingBytes = await File.ReadAllBytesAsync(options.BuiltInModelPath, cancellationToken);
-            return OnnxProtobufCodec.TryParseOnnxModelProto(existingBytes, options.BuiltInModelPath, true).IsSuccess;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    public Task EnsureBuiltInModelExistsAsync(CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 
     public IReadOnlyList<OnnxRawDetection> RunLayoutInference(
         float[] tensorChw, int gridW, int gridH, double confidenceThreshold, double iouThreshold)

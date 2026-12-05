@@ -381,7 +381,7 @@ public sealed class DualBootAndCommandsTests
             var pdfPath = Path.Combine(root, "sample.pdf");
             await File.WriteAllBytesAsync(pdfPath, BuildSamplePdfBytes());
 
-            // 1. Default ingest without -o places retained workspace under .meloberry/melomg/<docId>
+            // 1. Default ingest without -o places retained workspace under AppData cache/docs/<docId>
             var quietIngest = new TestConsole();
             int code = await CliApplicationRunner.ExecuteAsync(
                 ["--json", "ingest", pdfPath, "--retain-db", "--offline", "--quiet"], quietIngest, appData);
@@ -393,7 +393,8 @@ public sealed class DualBootAndCommandsTests
                 var data = doc.RootElement.GetProperty("data");
                 docId = data.GetProperty("id").GetString()!;
                 string wsDir = data.GetProperty("workspaceDirectory").GetString()!;
-                Assert.Contains(Path.Combine(".meloberry", "melomg"), wsDir, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(Path.Combine("cache", "docs"), wsDir, StringComparison.OrdinalIgnoreCase);
+                Assert.False(Directory.Exists(Path.Combine(root, ".meloberry")));
                 Assert.True(Directory.Exists(wsDir));
                 // Quiet mode omits figures array
                 Assert.False(data.TryGetProperty("figures", out _));

@@ -33,7 +33,12 @@ internal static class SqliteWorkspaceMapper
     ];
 
     internal static SqliteConnection OpenWorkspaceConnection(string dbPath) =>
-        new($"Data Source={dbPath};Pooling=False;Default Timeout=5");
+        new(new SqliteConnectionStringBuilder
+        {
+            DataSource = dbPath,
+            Pooling = false,
+            DefaultTimeout = 5
+        }.ToString());
 
     internal static async Task EnsureWorkspaceSchemaAsync(SqliteConnection conn, CancellationToken cancellationToken)
     {

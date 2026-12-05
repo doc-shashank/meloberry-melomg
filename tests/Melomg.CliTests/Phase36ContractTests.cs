@@ -122,8 +122,9 @@ public sealed class Phase36ContractTests
             }
             Assert.True(File.Exists(Path.Combine(out1, "fig_2.1.png")));
 
-            string melomgRoot = Path.Combine(root, ".meloberry", "melomg");
+            string melomgRoot = Path.Combine(appData, "cache", "docs");
             Assert.Single(Directory.GetDirectories(melomgRoot, "Doc_*"));
+            Assert.False(Directory.Exists(Path.Combine(root, ".meloberry")));
 
             // 2. Second extract on same PDF with unquoted split natural query ("Fig.", "2.2") + --retain-db reuses Doc_* automatically
             var c2 = new TestConsole();
@@ -158,6 +159,29 @@ public sealed class Phase36ContractTests
             }
             Assert.True(File.Exists(Path.Combine(out3, "fig_2.1.png")));
             Assert.Single(Directory.GetDirectories(melomgRoot, "Doc_*"));
+
+            // 4. melomg cache status & melomg cache clear --json
+            var cacheStatusCon = new TestConsole();
+            int csCode = await CliApplicationRunner.ExecuteAsync(["--json", "cache", "status"], cacheStatusCon, appData);
+            Assert.Equal(ExitCodes.Success, csCode);
+            using (var csDoc = JsonDocument.Parse(cacheStatusCon.StandardOutput.Trim()))
+            {
+                var data = csDoc.RootElement.GetProperty("data");
+                Assert.True(data.GetProperty("cachedDocumentCount").GetInt32() >= 1);
+                Assert.True(data.GetProperty("totalBytes").GetInt64() > 0);
+            }
+
+            var cacheClearCon = new TestConsole();
+            int ccCode = await CliApplicationRunner.ExecuteAsync(["--json", "cache", "clear"], cacheClearCon, appData);
+            Assert.Equal(ExitCodes.Success, ccCode);
+            using (var ccDoc = JsonDocument.Parse(cacheClearCon.StandardOutput.Trim()))
+            {
+                var data = ccDoc.RootElement.GetProperty("data");
+                Assert.True(data.GetProperty("removedDocuments").GetInt32() >= 1);
+                Assert.True(data.GetProperty("freedBytes").GetInt64() > 0);
+            }
+            Assert.True(File.Exists(pdfPath1));
+            Assert.False(Directory.Exists(melomgRoot) && Directory.GetDirectories(melomgRoot, "Doc_*").Length > 0);
         }
         finally
         {

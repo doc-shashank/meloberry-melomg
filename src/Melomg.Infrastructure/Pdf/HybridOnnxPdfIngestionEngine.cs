@@ -125,6 +125,7 @@ public sealed class HybridOnnxPdfIngestionEngine(
         string pdfPath,
         OnnxModelProfile modelProfile,
         double? confidenceOverride = null,
+        OnnxRuntimeStatus? precomputedRuntimeStatus = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(pdfPath))
@@ -138,12 +139,30 @@ public sealed class HybridOnnxPdfIngestionEngine(
         if (double.IsNaN(effectiveConfidence) || effectiveConfidence < 0.05 || effectiveConfidence > 0.99)
             return DocumentErrors.InvalidConfidenceThreshold(effectiveConfidence);
 
-        await onnxEngine.EnsureBuiltInModelExistsAsync(cancellationToken);
-        var modelInspection = await onnxEngine.InspectAndValidateModelAsync(modelProfile.ModelPath, cancellationToken);
-        if (!modelInspection.IsSuccess)
-            return modelInspection.Error!;
-
-        var modelMeta = modelInspection.Value;
+        OnnxModelMetadata modelMeta;
+        if (modelProfile.IsBuiltIn)
+        {
+            modelMeta = new OnnxModelMetadata(
+                modelProfile.ModelName,
+                string.Empty,
+                IsBuiltIn: true,
+                modelProfile.IrVersion,
+                modelProfile.OpsetVersion,
+                "melomg-heuristic",
+                modelProfile.InputWidth,
+                modelProfile.InputHeight,
+                "images",
+                "detections",
+                modelProfile.SupportedClasses,
+                modelProfile.SupportedClasses);
+        }
+        else
+        {
+            var modelInspection = await onnxEngine.InspectAndValidateModelAsync(modelProfile.ModelPath, cancellationToken);
+            if (!modelInspection.IsSuccess)
+                return modelInspection.Error!;
+            modelMeta = modelInspection.Value;
+        }
         var cachedResult = await GetOrBuildCachedDocumentAsync(fullPath, preloadedBytes: null, cancellationToken);
         if (!cachedResult.IsSuccess)
             return cachedResult.Error!;
@@ -157,6 +176,7 @@ public sealed class HybridOnnxPdfIngestionEngine(
         var pageInfos = new List<PdfPageInfo>(docIndex.OrderedPageIds.Count);
         string actualInferenceEngine = "managed-fallback";
         string[] scannedPrefixes = [];
+        string? neuralDiagnostic = null;
 
         IPdfRenderSession? renderSession = null;
         try
@@ -167,9 +187,8 @@ public sealed class HybridOnnxPdfIngestionEngine(
             else if (sessionRes.IsSuccess)
                 await sessionRes.Value.DisposeAsync();
 
-            var runtimeStatus = runtimeManager is not null
-                ? await runtimeManager.GetStatusAsync(cancellationToken)
-                : null;
+            var runtimeStatus = precomputedRuntimeStatus ??
+                (runtimeManager is not null ? await runtimeManager.GetStatusAsync(cancellationToken) : null);
             bool useNativeOnnx = sessionHost is not null &&
                 runtimeStatus is { IsInstalled: true } &&
                 !modelProfile.IsBuiltIn &&
@@ -237,12 +256,17 @@ public sealed class HybridOnnxPdfIngestionEngine(
                         modelProfile.IouThreshold,
                         out var detectedNeural,
                         out var pageEngine,
-                        out _,
+                        out var neuralError,
                         modelMeta.InputWidth,
                         modelMeta.InputHeight))
                     {
                         neuralLayout = detectedNeural;
                         actualInferenceEngine = pageEngine;
+                    }
+                    else
+                    {
+                        neuralDiagnostic ??= neuralError ?? "Native ONNX inference failed; falling back to heuristic detector.";
+                        useNativeOnnx = false;
                     }
                 }
 
@@ -264,7 +288,8 @@ public sealed class HybridOnnxPdfIngestionEngine(
             docIndex.SuggestedTitle, sha256, pageInfos, allCandidates, modelMeta,
             effectiveConfidence, actualInferenceEngine, scannedPrefixes, canonicalPath,
             fileInfo.Exists ? fileInfo.Length : pdfBytes.LongLength,
-            fileInfo.Exists ? new DateTimeOffset(fileInfo.LastWriteTimeUtc, TimeSpan.Zero) : null);
+            fileInfo.Exists ? new DateTimeOffset(fileInfo.LastWriteTimeUtc, TimeSpan.Zero) : null,
+            neuralDiagnostic);
     }
 
     public async Task<Result<IReadOnlyList<DetectedTextLabel>>> DetectLabelsInRegionAsync(
