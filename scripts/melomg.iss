@@ -21,6 +21,7 @@ AppPublisher=Meloberry
 AppPublisherURL=https://github.com/doc-shashank/meloberry-melomg/
 DefaultDirName={autopf}\Meloberry\MELOMG
 DefaultGroupName=Meloberry MELOMG
+DisableWelcomePage=no
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -29,6 +30,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=icons\melomg.ico
 OutputDir={#OutputDir}
 OutputBaseFilename=Meloberry-MELOMG-{#AppVersion}-Setup
 ChangesEnvironment=yes
@@ -58,10 +60,15 @@ const
 
 type
   TInstallMode = (imFresh, imUpdate, imRepair, imDowngrade);
+  TMaintenanceAction = (maNone, maRepair, maUninstall, maExit);
 
 var
   InstallMode: TInstallMode;
   ExistingVersion: string;
+  ExistingUninstallCmd: string;
+  MaintenancePage: TInputOptionWizardPage;
+  MaintenanceAction: TMaintenanceAction;
+  SilentExit: Boolean;
 
 function SendMessageTimeoutW(
   hWnd: HWND; Msg: Cardinal; wParam: Cardinal; lParam: string;
@@ -288,7 +295,10 @@ var
 begin
   Result := True;
   InstallMode := imFresh;
+  MaintenanceAction := maNone;
+  SilentExit := False;
   ExistingVersion := '';
+  ExistingUninstallCmd := '';
 
   if IsAdminInstallMode then
   begin
@@ -318,6 +328,7 @@ begin
   if QueryUninstallRoot(ExpectedRoot, MELOMG_UNINSTALL_KEY, FoundVer, FoundLoc, FoundUnins) then
   begin
     ExistingVersion := FoundVer;
+    ExistingUninstallCmd := FoundUnins;
     if (FoundVer <> '') and CompareSemVer(FoundVer, '{#AppVersion}', Cmp) then
     begin
       if Cmp < 0 then
@@ -361,10 +372,10 @@ begin
       end;
     imRepair:
       begin
-        WizardForm.WelcomeLabel1.Caption := 'Repair or Reinstall Meloberry MELOMG {#AppVersion}';
+        WizardForm.WelcomeLabel1.Caption := 'Meloberry MELOMG {#AppVersion} is Already Installed';
         WizardForm.WelcomeLabel2.Caption :=
           'Meloberry MELOMG v{#AppVersion} is already installed on this computer.' + #13#10 + #13#10 +
-          'Setup will repair or reinstall application files while keeping your settings and models intact.';
+          'Click Next to repair the installation, uninstall Meloberry MELOMG, or exit Setup.';
       end;
     imDowngrade:
       begin
@@ -374,6 +385,74 @@ begin
           'Continuing will replace it with v{#AppVersion}. Your settings and models will be preserved.';
       end;
   end;
+
+  MaintenancePage := CreateInputOptionPage(
+    wpWelcome,
+    'Program Maintenance',
+    'Repair or remove Meloberry MELOMG v{#AppVersion}.',
+    'Meloberry MELOMG v{#AppVersion} is already installed on this computer. Choose how you want to proceed:',
+    True,
+    False);
+  MaintenancePage.Add('Repair or reinstall Meloberry MELOMG v{#AppVersion}');
+  MaintenancePage.Add('Uninstall Meloberry MELOMG');
+  MaintenancePage.Add('Exit Setup');
+  MaintenancePage.SelectedValueIndex := 0;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if SilentExit then
+    Confirm := False;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if (MaintenancePage <> nil) and (PageID = MaintenancePage.ID) then
+    Result := InstallMode <> imRepair;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  UninsExe: string;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if (MaintenancePage <> nil) and (CurPageID = MaintenancePage.ID) then
+  begin
+    case MaintenancePage.SelectedValueIndex of
+      0: MaintenanceAction := maRepair;
+      1: MaintenanceAction := maUninstall;
+      2: MaintenanceAction := maExit;
+    end;
+
+    if MaintenanceAction = maExit then
+    begin
+      SilentExit := True;
+      WizardForm.Close;
+      Result := False;
+      Exit;
+    end;
+
+    if MaintenanceAction = maUninstall then
+    begin
+      UninsExe := RemoveQuotes(Trim(ExistingUninstallCmd));
+      if (UninsExe <> '') and FileExists(UninsExe) then
+      begin
+        Exec(UninsExe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+        SilentExit := True;
+        WizardForm.Close;
+      end
+      else
+      begin
+        SuppressibleMsgBox(
+          'Could not locate the uninstaller for Meloberry MELOMG:' + #13#10 + ExistingUninstallCmd,
+          mbError, MB_OK, IDOK);
+      end;
+      Result := False;
+      Exit;
+    end;
+  end;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -382,7 +461,7 @@ begin
   begin
     case InstallMode of
       imUpdate: WizardForm.NextButton.Caption := '&Update';
-      imRepair: WizardForm.NextButton.Caption := '&Reinstall';
+      imRepair: WizardForm.NextButton.Caption := '&Repair';
       imDowngrade: WizardForm.NextButton.Caption := '&Downgrade';
     end;
   end;

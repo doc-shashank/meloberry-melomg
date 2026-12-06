@@ -9,6 +9,7 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <AssemblyName>melomg</AssemblyName>
     <RootNamespace>Melomg.Cli</RootNamespace>
+    <ApplicationIcon>..\..\scripts\icons\melomg.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
