@@ -31,41 +31,12 @@ internal static class PageFigureDetector
         // 3. Fuse composite vector+image diagrams (e.g., labeled multi-panel figures with arrows)
         var (compositeBoxes, consumedImages, consumedVectors) = BuildCompositeRegions(meaningfulImages, vectorClusters, mergedTextSpans, pageW, pageH);
 
-        // 4. Build [3, H, W] input tensor for ONNX layout model (structural + rendered visual channels)
-        int plane = TensorGridWidth * TensorGridHeight;
-        var tensor = new float[3 * plane];
-
-        foreach (var img in meaningfulImages)
-            PaintBoxIntoTensor(tensor, 0, TensorGridWidth, TensorGridHeight, img.Box, pageW, pageH, 1.0f);
-
-        foreach (var cluster in vectorClusters)
-        {
-            float intensity = Math.Clamp(0.65f + cluster.ShapeCount * 0.04f, 0.65f, 1.0f);
-            PaintBoxIntoTensor(tensor, plane, TensorGridWidth, TensorGridHeight, cluster.Box, pageW, pageH, intensity);
-        }
-
-        foreach (var comp in compositeBoxes)
-            PaintBoxIntoTensor(tensor, 0, TensorGridWidth, TensorGridHeight, comp.Box, pageW, pageH, 0.95f);
-
-        foreach (var text in mergedTextSpans)
-        {
-            bool looksLikeCaption = CaptionAnchorMatcher.IsCaptionText(text.Text);
-            float weight = looksLikeCaption ? 0.95f : 0.25f;
-            var textBox = new BoundingBox(
-                Math.Clamp(text.X, 0, Math.Max(0, pageW - 2)),
-                Math.Clamp(text.Y, 0, Math.Max(0, pageH - 2)),
-                Math.Clamp(Math.Max(text.Width, 24), 1, Math.Max(1, pageW - text.X)),
-                Math.Clamp(Math.Max(text.EffectiveHeight, 12), 1, Math.Max(1, pageH - text.Y)));
-            PaintBoxIntoTensor(tensor, 2 * plane, TensorGridWidth, TensorGridHeight, textBox, pageW, pageH, weight);
-        }
-
+        // 4. Build [3, H, W] input tensor only when falling back to managed heuristic layout inference
         List<BoundingBox> visualGraphicRegions = [];
-        if (pageBitmap is not null)
-            visualGraphicRegions = VisualBoxRefiner.AugmentTensorWithRenderedVisualFeatures(tensor, plane, TensorGridWidth, TensorGridHeight, pageBitmap, mergedTextSpans, pageW, pageH);
-
-        // 5. Execute ONNX layout model inference (prefer real neural ONNX Runtime when installed; managed fallback otherwise)
-        IReadOnlyList<OnnxRawDetection> onnxDetections = neuralLayout is not null
-            ? neuralLayout.Figures
+        IReadOnlyList<OnnxRawDetection> onnxDetections;
+        if (neuralLayout is not null)
+        {
+            onnxDetections = neuralLayout.Figures
                 .Select(f => new OnnxRawDetection(
                     f.NormalizedBox.X,
                     f.NormalizedBox.Y,
@@ -73,13 +44,47 @@ internal static class PageFigureDetector
                     f.NormalizedBox.Height,
                     f.Confidence,
                     f.Category))
-                .ToList()
-            : onnxEngine.RunLayoutInference(
+                .ToList();
+        }
+        else
+        {
+            int plane = TensorGridWidth * TensorGridHeight;
+            var tensor = new float[3 * plane];
+
+            foreach (var img in meaningfulImages)
+                PaintBoxIntoTensor(tensor, 0, TensorGridWidth, TensorGridHeight, img.Box, pageW, pageH, 1.0f);
+
+            foreach (var cluster in vectorClusters)
+            {
+                float intensity = Math.Clamp(0.65f + cluster.ShapeCount * 0.04f, 0.65f, 1.0f);
+                PaintBoxIntoTensor(tensor, plane, TensorGridWidth, TensorGridHeight, cluster.Box, pageW, pageH, intensity);
+            }
+
+            foreach (var comp in compositeBoxes)
+                PaintBoxIntoTensor(tensor, 0, TensorGridWidth, TensorGridHeight, comp.Box, pageW, pageH, 0.95f);
+
+            foreach (var text in mergedTextSpans)
+            {
+                bool looksLikeCaption = CaptionAnchorMatcher.IsCaptionText(text.Text);
+                float weight = looksLikeCaption ? 0.95f : 0.25f;
+                var textBox = new BoundingBox(
+                    Math.Clamp(text.X, 0, Math.Max(0, pageW - 2)),
+                    Math.Clamp(text.Y, 0, Math.Max(0, pageH - 2)),
+                    Math.Clamp(Math.Max(text.Width, 24), 1, Math.Max(1, pageW - text.X)),
+                    Math.Clamp(Math.Max(text.EffectiveHeight, 12), 1, Math.Max(1, pageH - text.Y)));
+                PaintBoxIntoTensor(tensor, 2 * plane, TensorGridWidth, TensorGridHeight, textBox, pageW, pageH, weight);
+            }
+
+            if (pageBitmap is not null)
+                visualGraphicRegions = VisualBoxRefiner.AugmentTensorWithRenderedVisualFeatures(tensor, plane, TensorGridWidth, TensorGridHeight, pageBitmap, mergedTextSpans, pageW, pageH);
+
+            onnxDetections = onnxEngine.RunLayoutInference(
                 tensor,
                 TensorGridWidth,
                 TensorGridHeight,
                 confidenceThreshold: Math.Min(confidenceThreshold, 0.30),
                 iouThreshold);
+        }
 
         var neuralCaptionBoxes = neuralLayout is not null
             ? neuralLayout.CaptionNormalizedBoxes
@@ -304,30 +309,44 @@ internal static class PageFigureDetector
                 continue;
 
             var parsedCap = anchor?.Parsed;
-            if (captionBox is null && neuralCaptionBoxes.Count > 0)
+            if (neuralCaptionBoxes.Count > 0)
             {
                 var (neuralCapBox, neuralCapIdx) = FindNearestNeuralCaptionBox(trimmedBox, neuralCaptionBoxes, claimedNeuralCaptionIndices);
                 if (neuralCapBox is not null)
                 {
-                    var expanded = VisualBoxRefiner.ExpandRect(neuralCapBox, 4.0);
-                    var overlappingSpans = mergedTextSpans
-                        .Where(s => !string.IsNullOrWhiteSpace(s.Text) &&
-                                    s.Right >= expanded.X && s.X <= expanded.Right &&
-                                    s.Bottom >= expanded.Y && s.Y <= expanded.Bottom)
-                        .OrderBy(s => Math.Round(s.Y / 4.0))
-                        .ThenBy(s => s.X)
-                        .Select(s => s.Text.Trim())
-                        .ToList();
-                    if (overlappingSpans.Count > 0)
+                    bool overlapsExisting = captionBox is not null &&
+                        neuralCapBox.X <= captionBox.Right + 8 && neuralCapBox.Right >= captionBox.X - 8 &&
+                        neuralCapBox.Y <= captionBox.Bottom + 8 && neuralCapBox.Bottom >= captionBox.Y - 8;
+
+                    if (captionBox is null || overlapsExisting)
                     {
-                        string joinedCaption = string.Join(' ', overlappingSpans).Trim();
-                        if (!FigureNumberNormalizer.IsNonFigureArtifactCaption(joinedCaption) &&
-                            FigureNumberNormalizer.TryParseFigureCaption(joinedCaption, out var neuralParsed))
+                        var expanded = VisualBoxRefiner.ExpandRect(neuralCapBox, 4.0);
+                        var overlappingSpans = mergedTextSpans
+                            .Where(s => !string.IsNullOrWhiteSpace(s.Text) &&
+                                        s.Right >= expanded.X && s.X <= expanded.Right &&
+                                        s.Bottom >= expanded.Y && s.Y <= expanded.Bottom)
+                            .OrderBy(s => Math.Round(s.Y / 4.0))
+                            .ThenBy(s => s.X)
+                            .Select(s => s.Text.Trim())
+                            .ToList();
+                        if (overlappingSpans.Count > 0)
                         {
-                            captionBox = neuralCapBox;
-                            captionMatch = joinedCaption;
-                            parsedCap = neuralParsed;
-                            claimedNeuralCaptionIndices.Add(neuralCapIdx);
+                            string joinedCaption = string.Join(' ', overlappingSpans).Trim();
+                            if (!FigureNumberNormalizer.IsNonFigureArtifactCaption(joinedCaption) &&
+                                FigureNumberNormalizer.TryParseFigureCaption(joinedCaption, out var neuralParsed) &&
+                                (captionMatch is null || joinedCaption.Length > captionMatch.Length))
+                            {
+                                captionBox = captionBox is null
+                                    ? neuralCapBox
+                                    : new BoundingBox(
+                                        Math.Min(captionBox.X, neuralCapBox.X),
+                                        Math.Min(captionBox.Y, neuralCapBox.Y),
+                                        Math.Max(captionBox.Right, neuralCapBox.Right) - Math.Min(captionBox.X, neuralCapBox.X),
+                                        Math.Max(captionBox.Bottom, neuralCapBox.Bottom) - Math.Min(captionBox.Y, neuralCapBox.Y)).ClampToPage(pageW, pageH);
+                                captionMatch = joinedCaption;
+                                parsedCap = neuralParsed;
+                                claimedNeuralCaptionIndices.Add(neuralCapIdx);
+                            }
                         }
                     }
                 }

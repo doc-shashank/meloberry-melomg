@@ -18,7 +18,8 @@ public sealed record IngestPdfCommand(
     bool Offline = false,
     bool RetainDatabase = false,
     bool Quiet = false,
-    bool Verbose = false);
+    bool Verbose = false,
+    Action<string, string, int?, int?, int?>? OnProgress = null);
 
 public sealed record IngestPdfResponse(
     string Id,
@@ -96,10 +97,12 @@ public sealed class IngestPdfHandler(
             return await IngestAsProjectAsync(fullTarget, command, cancellationToken);
 
         // 4. Standard ingest: reference source PDF in-place without copying
+        command.OnProgress?.Invoke("parse", $"Analyzing '{Path.GetFileName(fullTarget)}'...", null, null, 15);
         var analysisResult = await ModelResolutionHelper.PrepareAndAnalyzePdfAsync(
             fullTarget, command.ModelPath, command.ConfidenceThreshold, command.Offline,
             runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
+        command.OnProgress?.Invoke("infer", $"Detected {analysisResult.Value.Candidates.Count} figure(s).", analysisResult.Value.Pages.Count, analysisResult.Value.Pages.Count, 100);
 
         var analysis = analysisResult.Value;
         var docId = idGenerator.NewDocumentId();

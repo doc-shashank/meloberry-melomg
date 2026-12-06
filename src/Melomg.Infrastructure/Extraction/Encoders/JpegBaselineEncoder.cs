@@ -168,23 +168,35 @@ internal static class JpegBaselineEncoder
         (ushort Code, int Len)[] acTable,
         BitWriter writer)
     {
-        var dct = new double[64];
-        var quant = new int[64];
+        Span<double> temp = stackalloc double[64];
+        Span<double> dct = stackalloc double[64];
+        Span<int> quant = stackalloc int[64];
+        const double invSqrt2 = 0.7071067811865475;
 
-        for (int v = 0; v < 8; v++)
+        // Separable 1D DCT along rows
+        for (int y = 0; y < 8; y++)
         {
-            double cv = v == 0 ? 1.0 / Math.Sqrt(2.0) : 1.0;
+            int rowOff = y * 8;
             for (int u = 0; u < 8; u++)
             {
-                double cu = u == 0 ? 1.0 / Math.Sqrt(2.0) : 1.0;
+                double cu = u == 0 ? invSqrt2 : 1.0;
+                double sum = 0.0;
+                for (int x = 0; x < 8; x++)
+                    sum += block[rowOff + x] * CosTable[x, u];
+                temp[rowOff + u] = 0.5 * cu * sum;
+            }
+        }
+
+        // Separable 1D DCT along columns
+        for (int u = 0; u < 8; u++)
+        {
+            for (int v = 0; v < 8; v++)
+            {
+                double cv = v == 0 ? invSqrt2 : 1.0;
                 double sum = 0.0;
                 for (int y = 0; y < 8; y++)
-                {
-                    double cosY = CosTable[y, v];
-                    for (int x = 0; x < 8; x++)
-                        sum += block[y * 8 + x] * CosTable[x, u] * cosY;
-                }
-                dct[v * 8 + u] = 0.25 * cu * cv * sum;
+                    sum += temp[y * 8 + u] * CosTable[y, v];
+                dct[v * 8 + u] = 0.5 * cv * sum;
             }
         }
 

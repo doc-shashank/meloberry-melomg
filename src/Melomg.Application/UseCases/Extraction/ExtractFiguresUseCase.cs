@@ -32,7 +32,8 @@ public sealed record ExtractFiguresCommand(
     double? ConfidenceThreshold = null,
     bool EmitManifest = false,
     bool Quiet = false,
-    bool Verbose = false);
+    bool Verbose = false,
+    Action<string, string, int?, int?, int?>? OnProgress = null);
 
 public sealed record ExtractFiguresResponse(
     string DocumentId,
@@ -66,6 +67,7 @@ public sealed class ExtractFiguresHandler(
 {
     public async Task<Result<ExtractFiguresResponse>> HandleAsync(ExtractFiguresCommand command, CancellationToken cancellationToken = default)
     {
+        command.OnProgress?.Invoke("extract", $"Preparing extraction for '{Path.GetFileName(command.Target)}'...", null, null, 10);
         var optionsResult = ExtractionOptions.Create(
             command.Format, command.Dpi, command.PaddingPx, command.IncludeCaption, command.ObfuscateAllLabels,
             command.ObfuscateLabelPatterns, command.IgnoreSavedMasks, command.ObfuscateStyle, command.ObfuscateColorHex,

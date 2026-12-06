@@ -46,6 +46,18 @@ public sealed class IngestCliCommand : CliCommand
             bool quiet = context.NamedOptions.ContainsKey("quiet");
             bool verbose = context.NamedOptions.ContainsKey("verbose");
 
+            Action<string, string, int?, int?, int?>? progressCb = context.GlobalOptions.Progress
+                ? (stage, message, current, total, percent) =>
+                {
+                    var curJson = current.HasValue ? current.Value.ToString() : "null";
+                    var totJson = total.HasValue ? total.Value.ToString() : "null";
+                    var pctJson = percent.HasValue ? percent.Value.ToString() : "null";
+                    var msgEsc = System.Text.Json.JsonEncodedText.Encode(message ?? stage).ToString();
+                    var stgEsc = System.Text.Json.JsonEncodedText.Encode(stage ?? "working").ToString();
+                    context.Console.Error.WriteLine($"{{\"type\":\"progress\",\"stage\":\"{stgEsc}\",\"current\":{curJson},\"total\":{totJson},\"percent\":{pctJson},\"message\":\"{msgEsc}\"}}");
+                }
+                : null;
+
             var res = await useCase.HandleAsync(
                 new IngestPdfCommand(
                     context.PositionalArgs[0],
@@ -58,7 +70,8 @@ public sealed class IngestCliCommand : CliCommand
                     offline,
                     retainDb,
                     quiet,
-                    verbose),
+                    verbose,
+                    progressCb),
                 context.CancellationToken);
 
             return CliCommandHelpers.Finish(context, res, v =>

@@ -22,7 +22,8 @@ public sealed record GlobalCliOptions(
     bool Silent,
     bool Json,
     string? OutputDirectory = null,
-    string? ModelPath = null);
+    string? ModelPath = null,
+    bool Progress = false);
 
 public sealed class CliInvocationContext(
     IConsole console,

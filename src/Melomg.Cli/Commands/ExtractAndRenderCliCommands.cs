@@ -73,6 +73,18 @@ public sealed class ExtractCliCommand : CliCommand
                 ? context.PositionalArgs.Skip(1).ToList()
                 : null;
 
+            Action<string, string, int?, int?, int?>? progressCb = context.GlobalOptions.Progress
+                ? (stage, message, current, total, percent) =>
+                {
+                    var curJson = current.HasValue ? current.Value.ToString() : "null";
+                    var totJson = total.HasValue ? total.Value.ToString() : "null";
+                    var pctJson = percent.HasValue ? percent.Value.ToString() : "null";
+                    var msgEsc = System.Text.Json.JsonEncodedText.Encode(message ?? stage).ToString();
+                    var stgEsc = System.Text.Json.JsonEncodedText.Encode(stage ?? "working").ToString();
+                    context.Console.Error.WriteLine($"{{\"type\":\"progress\",\"stage\":\"{stgEsc}\",\"current\":{curJson},\"total\":{totJson},\"percent\":{pctJson},\"message\":\"{msgEsc}\"}}");
+                }
+                : null;
+
             var res = await useCase.HandleAsync(
                 new ExtractFiguresCommand(
                     target,
@@ -97,7 +109,8 @@ public sealed class ExtractCliCommand : CliCommand
                     confOpt,
                     emitManifest,
                     quiet,
-                    verbose),
+                    verbose,
+                    progressCb),
                 context.CancellationToken);
 
             if (!res.IsSuccess)

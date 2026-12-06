@@ -12,35 +12,37 @@ internal static class CaptionAnchorMatcher
     {
         var anchors = new List<PageCaptionAnchor>();
 
-        for (int i = 0; i < textSpans.Count; i++)
+        var visualLines = MergeSameBaselineSpans(textSpans, pageW);
+
+        for (int i = 0; i < visualLines.Count; i++)
         {
-            var lead = textSpans[i];
+            var lead = visualLines[i];
             if (!FigureNumberNormalizer.TryParseFigureCaption(lead.Text, out var initialParsed))
                 continue;
 
             // Reject wrapped inline prose references whose immediately preceding line is an unfinished prose line in the same column
             bool bareNumberLine = string.Equals(lead.Text.Trim(), initialParsed.ShortLabel, StringComparison.OrdinalIgnoreCase);
-            if (bareNumberLine && HasUnfinishedPrecedingProseLine(lead, textSpans))
+            if (bareNumberLine && HasUnfinishedPrecedingProseLine(lead, visualLines))
                 continue;
 
             var lines = new List<ParsedTextSpan> { lead };
             var sb = new StringBuilder(lead.Text.Trim());
 
-            bool hasRightColumnNeighbor = textSpans.Any(s =>
+            bool hasRightColumnNeighbor = visualLines.Any(s =>
                 !ReferenceEquals(s, lead) &&
                 s.X > pageW * 0.48 &&
                 Math.Abs(s.Y - lead.Y) <= 45);
-            bool inLeftColumn = lead.Right < pageW * 0.52 && (lead.Width >= pageW * 0.25 || hasRightColumnNeighbor);
+            bool inLeftColumn = !bareNumberLine && lead.Right < pageW * 0.52 && (lead.Width >= pageW * 0.25 || hasRightColumnNeighbor);
             bool inRightColumn = lead.X > pageW * 0.48;
-            double maxVerticalGap = Math.Max(lead.FontSize * 1.35, 10.0);
+            double maxVerticalGap = Math.Max(lead.FontSize * 1.45, 11.0);
 
             var prevLine = lead;
-            for (int k = 0; k < 18; k++)
+            for (int k = 0; k < 64; k++)
             {
                 ParsedTextSpan? nextLine = null;
                 double minGap = double.MaxValue;
 
-                foreach (var cand in textSpans)
+                foreach (var cand in visualLines)
                 {
                     if (ReferenceEquals(cand, prevLine) || lines.Contains(cand))
                         continue;
@@ -63,7 +65,9 @@ internal static class CaptionAnchorMatcher
                         continue;
 
                     bool alignedWithLead = Math.Abs(cand.X - lead.X) <= 18;
-                    if (!alignedWithLead)
+                    bool alignedWithPrev = Math.Abs(cand.X - prevLine.X) <= 18;
+                    bool hangingIndent = cand.X >= lead.X - 18 && cand.X <= lead.Right + 24;
+                    if (!alignedWithLead && !alignedWithPrev && !hangingIndent)
                         continue;
 
                     if (verticalGap < minGap)
@@ -94,6 +98,59 @@ internal static class CaptionAnchorMatcher
         }
 
         return anchors;
+    }
+
+    private static List<ParsedTextSpan> MergeSameBaselineSpans(IReadOnlyList<ParsedTextSpan> spans, double pageW)
+    {
+        if (spans.Count <= 1)
+            return [.. spans];
+
+        var ordered = spans
+            .Where(s => !string.IsNullOrWhiteSpace(s.Text))
+            .OrderBy(s => s.Y)
+            .ThenBy(s => s.X)
+            .ToList();
+
+        var merged = new List<ParsedTextSpan>(ordered.Count);
+        foreach (var span in ordered)
+        {
+            bool combined = false;
+            for (int i = merged.Count - 1; i >= 0; i--)
+            {
+                var prev = merged[i];
+                double yTol = Math.Max(2.5, Math.Max(prev.FontSize, span.FontSize) * 0.35);
+                if (Math.Abs(span.Y - prev.Y) > yTol)
+                {
+                    if (span.Y - prev.Y > 24) break;
+                    continue;
+                }
+
+                double hGap = span.X - prev.Right;
+                bool crossesColumns = prev.Right < pageW * 0.48 && span.X > pageW * 0.50;
+                if (crossesColumns || hGap < -6 || hGap > Math.Max(28, prev.FontSize * 2.5))
+                    continue;
+
+                double minX = Math.Min(prev.X, span.X);
+                double minY = Math.Min(prev.Y, span.Y);
+                double maxX = Math.Max(prev.Right, span.Right);
+                double maxY = Math.Max(prev.Bottom, span.Bottom);
+                string joiner = hGap <= 1.2 && (prev.Text.EndsWith('-') || span.Text.StartsWith(',') || span.Text.StartsWith('.')) ? "" : " ";
+                merged[i] = new ParsedTextSpan(
+                    minX,
+                    minY,
+                    Math.Max(1, maxX - minX),
+                    Math.Max(1, maxY - minY),
+                    string.Concat(prev.Text.TrimEnd(), joiner, span.Text.TrimStart()),
+                    Math.Max(prev.FontSize, span.FontSize));
+                combined = true;
+                break;
+            }
+
+            if (!combined)
+                merged.Add(span);
+        }
+
+        return merged;
     }
 
     private static bool HasUnfinishedPrecedingProseLine(ParsedTextSpan lead, IReadOnlyList<ParsedTextSpan> textSpans)

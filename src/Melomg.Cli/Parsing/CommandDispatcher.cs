@@ -222,6 +222,7 @@ public sealed class CommandDispatcher(
 
         bool silent = false;
         bool json = agentJsonDefault;
+        bool progress = false;
         string? outputDir = null;
         string? modelPath = null;
         bool endOfOptions = false;
@@ -250,6 +251,7 @@ public sealed class CommandDispatcher(
                 var opt = val[2..].ToLowerInvariant();
                 if (opt == "silent") silent = true;
                 else if (opt == "json") json = true;
+                else if (opt == "progress") progress = true;
                 else if (opt == "help") showHelp = true;
                 else if (opt == "version") showVersion = true;
                 else if (BooleanFlagOptions.Contains(opt))
@@ -258,7 +260,7 @@ public sealed class CommandDispatcher(
                 {
                     if (i + 1 >= args.Count)
                     {
-                        globals = new GlobalCliOptions(silent, json, outputDir, modelPath);
+                        globals = new GlobalCliOptions(silent, json, outputDir, modelPath, progress);
                         errorMessage = $"Option '--{opt}' requires a value.";
                         return false;
                     }
@@ -275,20 +277,20 @@ public sealed class CommandDispatcher(
                 }
                 else if (rawPositionals.Count > 0)
                 {
-                    globals = new GlobalCliOptions(silent, json, outputDir, modelPath);
+                    globals = new GlobalCliOptions(silent, json, outputDir, modelPath, progress);
                     errorMessage = $"Unknown option '--{opt}'. Use '--' before literal arguments starting with '--'.";
                     return false;
                 }
                 else
                 {
-                    globals = new GlobalCliOptions(silent, json, outputDir, modelPath);
+                    globals = new GlobalCliOptions(silent, json, outputDir, modelPath, progress);
                     errorMessage = $"Unknown option '--{opt}'.";
                     return false;
                 }
             }
             else if (!endOfOptions && val.Length >= 2 && val[0] == '-' && val[1] != '-' && !char.IsDigit(val[1]) && val[1] != '.')
             {
-                globals = new GlobalCliOptions(silent, json, outputDir, modelPath);
+                globals = new GlobalCliOptions(silent, json, outputDir, modelPath, progress);
                 errorMessage = $"Unknown option '{val}'. Use '--' before literal arguments starting with '-'.";
                 return false;
             }
@@ -301,7 +303,7 @@ public sealed class CommandDispatcher(
         foreach (var kv in multiBuilders)
             multiValueOptions[kv.Key] = kv.Value;
 
-        globals = new GlobalCliOptions(silent, json, outputDir, modelPath);
+        globals = new GlobalCliOptions(silent, json, outputDir, modelPath, progress);
         if (rawPositionals.Count == 0)
             return true;
 

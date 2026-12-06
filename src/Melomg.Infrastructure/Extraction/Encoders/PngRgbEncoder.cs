@@ -41,11 +41,9 @@ internal static class PngRgbEncoder
             Buffer.BlockCopy(rgb, y * stride, rawScanlines, dstRow + 1, stride);
         }
 
-        CompressionLevel compression = quality >= 90
-            ? CompressionLevel.SmallestSize
-            : quality >= 40
-                ? CompressionLevel.Optimal
-                : CompressionLevel.Fastest;
+        CompressionLevel compression = quality >= 95
+            ? CompressionLevel.Optimal
+            : CompressionLevel.Fastest;
 
         byte[] compressedIdat;
         using (var ms = new MemoryStream())
