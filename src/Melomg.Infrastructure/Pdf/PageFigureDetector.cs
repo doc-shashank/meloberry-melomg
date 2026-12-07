@@ -635,13 +635,27 @@ internal static class PageFigureDetector
                     double newX = Math.Min(prev.X, span.X);
                     double newY = Math.Min(prev.Y, span.Y);
                     double newBottom = Math.Max(prev.Bottom, span.Bottom);
+                    PdfQuad? mergedQuad = null;
+                    if (prev.Quad is not null && span.Quad is not null &&
+                        prev.Quad.IsAxisAligned() && span.Quad.IsAxisAligned())
+                    {
+                        mergedQuad = new PdfQuad(
+                            new PdfPoint(newX, newBottom),
+                            new PdfPoint(newRight, newBottom),
+                            new PdfPoint(newRight, newY),
+                            new PdfPoint(newX, newY));
+                    }
                     merged[^1] = new ParsedTextSpan(
                         newX,
                         newY,
                         newRight - newX,
                         Math.Max(prev.FontSize, span.FontSize),
                         combinedText,
-                        newBottom - newY);
+                        newBottom - newY,
+                        mergedQuad,
+                        prev.FontName ?? span.FontName,
+                        prev.IsBold || span.IsBold,
+                        prev.IsItalic && span.IsItalic);
                     continue;
                 }
             }

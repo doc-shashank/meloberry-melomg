@@ -23,7 +23,7 @@ public sealed class ModelCliCommand : CliCommand
                 "melomg model threshold 0.35 0.50",
                 "melomg model reset"
             ],
-            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "confidence", "iou" }))
+            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "confidence", "iou", "role" }))
     {
     }
 
@@ -66,8 +66,9 @@ public sealed class ModelCliCommand : CliCommand
 
                     if (!CliCommandHelpers.TryGetDoubleOption(context, "confidence", out var conf, out int cErr)) return cErr;
                     if (!CliCommandHelpers.TryGetDoubleOption(context, "iou", out var iou, out int iErr)) return iErr;
+                    context.NamedOptions.TryGetValue("role", out var role);
 
-                    var res = await setModel.HandleAsync(new SetModelCommand(context.PositionalArgs[1], conf, iou), context.CancellationToken);
+                    var res = await setModel.HandleAsync(new SetModelCommand(context.PositionalArgs[1], conf, iou, role), context.CancellationToken);
                     if (!res.IsSuccess) return res.ToExitCode(context.Console, context.GlobalOptions.Json);
                     CliCommandHelpers.WriteOutput(context, res.Value, $"Configured ONNX model '{res.Value.ModelName}' (conf={res.Value.ConfidenceThreshold:F2}, iou={res.Value.IouThreshold:F2}).");
                     return ExitCodes.Success;
@@ -88,7 +89,8 @@ public sealed class ModelCliCommand : CliCommand
                         iou = parsedIou;
                     }
 
-                    var res = await setThreshold.HandleAsync(new SetModelThresholdCommand(conf, iou), context.CancellationToken);
+                    context.NamedOptions.TryGetValue("role", out var tRole);
+                    var res = await setThreshold.HandleAsync(new SetModelThresholdCommand(conf, iou, tRole), context.CancellationToken);
                     if (!res.IsSuccess) return res.ToExitCode(context.Console, context.GlobalOptions.Json);
                     CliCommandHelpers.WriteOutput(context, res.Value, $"Updated thresholds: confidence={res.Value.ConfidenceThreshold:F2}, iou={res.Value.IouThreshold:F2}.");
                     return ExitCodes.Success;
@@ -98,7 +100,8 @@ public sealed class ModelCliCommand : CliCommand
                     if (context.PositionalArgs.Count != 1)
                         return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Usage: {UsageText}", context.GlobalOptions.Json);
 
-                    var res = await resetModel.HandleAsync(new ResetModelCommand(), context.CancellationToken);
+                    context.NamedOptions.TryGetValue("role", out var rRole);
+                    var res = await resetModel.HandleAsync(new ResetModelCommand(rRole), context.CancellationToken);
                     if (!res.IsSuccess) return res.ToExitCode(context.Console, context.GlobalOptions.Json);
                     CliCommandHelpers.WriteOutput(context, res.Value, $"Reset ONNX model to built-in '{res.Value.ModelName}' (conf={res.Value.ConfidenceThreshold:F2}, iou={res.Value.IouThreshold:F2}).");
                     return ExitCodes.Success;

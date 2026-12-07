@@ -11,7 +11,9 @@ namespace Melomg.Infrastructure.Extraction;
 
 public sealed class PngJpegFigureExtractor(
     IPdfPageRenderer pageRenderer,
-    IFigureLabelDetector labelDetector) : IFigureImageExtractor, IPageSnapshotExporter
+    IFigureLabelDetector labelDetector,
+    IFigureContourSegmenter? contourSegmenter = null,
+    IBitmapTextBoxDetector? bitmapTextDetector = null) : IFigureImageExtractor, IPageSnapshotExporter
 {
     public async Task<Result<ExtractedFigureArtifact>> ExtractFigureAsync(
         PdfDocument document,
@@ -20,7 +22,7 @@ public sealed class PngJpegFigureExtractor(
         string outputDirectory,
         CancellationToken cancellationToken = default)
     {
-        var batchRes = await ExtractFiguresAsync(document, [figure], options, outputDirectory, cancellationToken);
+        var batchRes = await ExtractFiguresAsync(document, [figure], options, outputDirectory, onProgress: null, cancellationToken);
         if (!batchRes.IsSuccess)
             return batchRes.Error!;
 
@@ -32,6 +34,7 @@ public sealed class PngJpegFigureExtractor(
         IReadOnlyList<DocumentFigure> figures,
         ExtractionOptions options,
         string outputDirectory,
+        Action<string, string, int?, int?, int?>? onProgress = null,
         CancellationToken cancellationToken = default)
     {
         if (figures.Count == 0)
@@ -81,6 +84,62 @@ public sealed class PngJpegFigureExtractor(
             var (cropLeftPts, cropTopPts, cropWidthPts, cropHeightPts) =
                 RgbCanvasPrimitives.ComputeCroppedBoundsPts(renderBox, page, options.Dpi, 0);
 
+            if (options.TightBounds && bitmap.Width > 4 && bitmap.Height > 4)
+            {
+                var (tx, ty, tw, th) = PixelContourExtractor.ComputeTightPixelBounds(bitmap.RgbPixels, bitmap.Width, bitmap.Height);
+                int pad = Math.Clamp(options.PaddingPx, 0, 100);
+                int cx0 = Math.Max(0, tx - pad);
+                int cy0 = Math.Max(0, ty - pad);
+                int cx1 = Math.Min(bitmap.Width, tx + tw + pad);
+                int cy1 = Math.Min(bitmap.Height, ty + th + pad);
+                int cw = Math.Max(1, cx1 - cx0);
+                int ch = Math.Max(1, cy1 - cy0);
+                if (cw < bitmap.Width || ch < bitmap.Height)
+                {
+                    double ptPerPxX = cropWidthPts / Math.Max(1, bitmap.Width);
+                    double ptPerPxY = cropHeightPts / Math.Max(1, bitmap.Height);
+                    cropLeftPts += cx0 * ptPerPxX;
+                    cropTopPts += cy0 * ptPerPxY;
+                    cropWidthPts = cw * ptPerPxX;
+                    cropHeightPts = ch * ptPerPxY;
+                    var croppedRgb = PixelContourExtractor.CropRgb(bitmap.RgbPixels, bitmap.Width, bitmap.Height, cx0, cy0, cw, ch);
+                    bitmap = new RenderedRgbBitmap(cw, ch, bitmap.Dpi, croppedRgb, bitmap.RenderEngine);
+                }
+            }
+
+            PixelRect? exactPixelBounds = null;
+            IReadOnlyList<PdfPoint>? contourPx = null;
+            IReadOnlyList<PdfPoint>? contourNorm = null;
+            if (options.ExtractContour || options.TightBounds)
+            {
+                var (ex, ey, ew, eh) = PixelContourExtractor.ComputeTightPixelBounds(bitmap.RgbPixels, bitmap.Width, bitmap.Height);
+                exactPixelBounds = new PixelRect(ex, ey, ew, eh, bitmap.Width, bitmap.Height);
+            }
+            if (options.ExtractContour)
+            {
+                contourPx = contourSegmenter is not null
+                    ? await contourSegmenter.TrySegmentFigureContourAsync(bitmap, cancellationToken)
+                    : null;
+                if (contourPx is not { Count: >= 3 })
+                {
+                    var bg = PixelContourExtractor.EstimateBorderBackground(bitmap.RgbPixels, bitmap.Width, bitmap.Height);
+                    var fgMask = PixelContourExtractor.ExtractForegroundMask(bitmap.RgbPixels, bitmap.Width, bitmap.Height, bg);
+                    contourPx = PixelContourExtractor.TraceOuterContour(fgMask, bitmap.Width, bitmap.Height);
+                }
+                if (contourPx is { Count: >= 3 })
+                {
+                    contourNorm = contourPx
+                        .Select(p => new PdfPoint(
+                            Math.Round(Math.Clamp(p.X / Math.Max(1, bitmap.Width), 0.0, 1.0), 6),
+                            Math.Round(Math.Clamp(p.Y / Math.Max(1, bitmap.Height), 0.0, 1.0), 6)))
+                        .ToList();
+                }
+                else
+                {
+                    contourPx = null;
+                }
+            }
+
             double pxScaleX = bitmap.Width / Math.Max(0.5, cropWidthPts);
             double pxScaleY = bitmap.Height / Math.Max(0.5, cropHeightPts);
 
@@ -88,6 +147,8 @@ public sealed class PngJpegFigureExtractor(
                 document.StoredPdfPath,
                 figure,
                 effectiveBox,
+                bitmap,
+                new BoundingBox(cropLeftPts, cropTopPts, cropWidthPts, cropHeightPts),
                 options,
                 cancellationToken);
 
@@ -112,7 +173,38 @@ public sealed class PngJpegFigureExtractor(
                 int mw = Math.Max(1, mr - mx);
                 int mh = Math.Max(1, mb - my);
 
-                ImageObfuscator.ApplyMask(bitmap.RgbPixels, bitmap.Width, bitmap.Height, mx, my, mw, mh, mask.Style, mask.ColorHex);
+                bool applyToImage = options.MaskMode == MaskOutputMode.Apply;
+                List<PdfPoint>? pixelPoly = null;
+                List<PdfPoint>? normPoly = null;
+
+                if (mask.Polygon is { Count: >= 3 } polyPts)
+                {
+                    var pxVerts = new List<(double X, double Y)>(polyPts.Count);
+                    pixelPoly = new List<PdfPoint>(polyPts.Count);
+                    normPoly = new List<PdfPoint>(polyPts.Count);
+                    foreach (var pt in polyPts)
+                    {
+                        double px = Math.Clamp((pt.X - cropLeftPts) * pxScaleX, 0.0, bitmap.Width);
+                        double py = Math.Clamp((pt.Y - cropTopPts) * pxScaleY, 0.0, bitmap.Height);
+                        pxVerts.Add((px, py));
+                        pixelPoly.Add(new PdfPoint(Math.Round(px, 2), Math.Round(py, 2)));
+                        normPoly.Add(new PdfPoint(
+                            Math.Round(Math.Clamp(px / Math.Max(1, bitmap.Width), 0.0, 1.0), 6),
+                            Math.Round(Math.Clamp(py / Math.Max(1, bitmap.Height), 0.0, 1.0), 6)));
+                    }
+                    if (applyToImage)
+                        ImageObfuscator.ApplyPolygonMask(bitmap.RgbPixels, bitmap.Width, bitmap.Height, pxVerts, mask.Style, mask.ColorHex);
+                }
+                else if (applyToImage)
+                {
+                    ImageObfuscator.ApplyMask(bitmap.RgbPixels, bitmap.Width, bitmap.Height, mx, my, mw, mh, mask.Style, mask.ColorHex);
+                }
+
+                double nx = Math.Round(Math.Clamp(mx / (double)Math.Max(1, bitmap.Width), 0.0, 1.0), 6);
+                double ny = Math.Round(Math.Clamp(my / (double)Math.Max(1, bitmap.Height), 0.0, 1.0), 6);
+                double nw = Math.Round(Math.Clamp(mw / (double)Math.Max(1, bitmap.Width), 0.0, 1.0 - nx), 6);
+                double nh = Math.Round(Math.Clamp(mh / (double)Math.Max(1, bitmap.Height), 0.0, 1.0 - ny), 6);
+
                 appliedInfos.Add(new AppliedMaskInfo(
                     maskSeq++,
                     mask.Box,
@@ -122,7 +214,14 @@ public sealed class PngJpegFigureExtractor(
                     mh,
                     mask.Text,
                     FigureLabelMask.FormatStyle(mask.Style),
-                    mask.Source));
+                    mask.Source,
+                    nx,
+                    ny,
+                    nw,
+                    nh,
+                    applyToImage,
+                    pixelPoly,
+                    normPoly));
             }
 
             string ext = options.Format == "jpg" ? "jpg" : "png";
@@ -161,7 +260,10 @@ public sealed class PngJpegFigureExtractor(
                     options.Format,
                     appliedInfos,
                     imagePath,
-                    TimeProvider.System.GetUtcNow());
+                    TimeProvider.System.GetUtcNow(),
+                    exactPixelBounds,
+                    contourPx,
+                    contourNorm);
 
                 await File.WriteAllTextAsync(
                     metaPath,
@@ -189,7 +291,14 @@ public sealed class PngJpegFigureExtractor(
                 figure.Label,
                 figure.Caption,
                 figure.Confidence,
-                figure.Category.ToString().ToLowerInvariant()));
+                figure.Category.ToString().ToLowerInvariant(),
+                exactPixelBounds,
+                contourPx,
+                contourNorm));
+
+            int doneCount = results.Count;
+            int pct = figures.Count > 0 ? Math.Clamp((int)Math.Round(15 + (doneCount / (double)figures.Count) * 80.0), 15, 95) : 95;
+            onProgress?.Invoke("extract", $"Extracted {doneCount}/{figures.Count} figure(s)...", doneCount, figures.Count, pct);
         }
 
         return Result<IReadOnlyList<ExtractedFigureArtifact>>.Success(results);
@@ -349,15 +458,17 @@ public sealed class PngJpegFigureExtractor(
         return Result.Success();
     }
 
-    private async Task<List<(BoundingBox Box, string? Text, ObfuscationStyle Style, string? ColorHex, string Source)>>
+    private async Task<List<(BoundingBox Box, string? Text, ObfuscationStyle Style, string? ColorHex, string Source, IReadOnlyList<PdfPoint>? Polygon)>>
         ResolveMasksToApplyAsync(
             string pdfPath,
             DocumentFigure figure,
             BoundingBox effectiveBox,
+            RenderedRgbBitmap bitmap,
+            BoundingBox cropBoxPts,
             ExtractionOptions options,
             CancellationToken cancellationToken)
     {
-        var list = new List<(BoundingBox Box, string? Text, ObfuscationStyle Style, string? ColorHex, string Source)>();
+        var list = new List<(BoundingBox Box, string? Text, ObfuscationStyle Style, string? ColorHex, string Source, IReadOnlyList<PdfPoint>? Polygon)>();
 
         if (!options.IgnoreSavedMasks)
         {
@@ -368,7 +479,7 @@ public sealed class PngJpegFigureExtractor(
                     saved.BoundingBox.Bottom > effectiveBox.Y &&
                     saved.BoundingBox.Y < effectiveBox.Bottom)
                 {
-                    list.Add((saved.BoundingBox, saved.LabelText, saved.Style, saved.ColorHex, "saved"));
+                    list.Add((saved.BoundingBox, saved.LabelText, saved.Style, saved.ColorHex, "saved", saved.Polygon?.Points));
                 }
             }
         }
@@ -378,10 +489,20 @@ public sealed class PngJpegFigureExtractor(
             return list;
 
         var labelsRes = await labelDetector.DetectLabelsInRegionAsync(pdfPath, figure.PageNumber, figure.BoundingBox, cancellationToken);
-        if (!labelsRes.IsSuccess)
-            return list;
+        var detectedLabels = labelsRes.IsSuccess ? labelsRes.Value.ToList() : new List<DetectedTextLabel>();
 
-        foreach (var lbl in labelsRes.Value)
+        // Tier-2 fallback/supplement: if optional bitmap text-det ONNX slot is enabled, detect rasterized diagram labels
+        if (bitmapTextDetector is not null)
+        {
+            var bmpLabels = await bitmapTextDetector.DetectBitmapLabelsAsync(bitmap, cropBoxPts, cancellationToken);
+            foreach (var bl in bmpLabels)
+            {
+                if (!detectedLabels.Any(v => v.BoundingBox.ComputeIoU(bl.BoundingBox) >= 0.45))
+                    detectedLabels.Add(bl);
+            }
+        }
+
+        foreach (var lbl in detectedLabels)
         {
             if (!options.ObfuscateAllLabels &&
                 !ExtractionOptions.MatchesAnyPattern(lbl.Text, options.ObfuscateLabelPatterns ?? []))
@@ -396,7 +517,7 @@ public sealed class PngJpegFigureExtractor(
             if (list.Any(existing => existing.Box.ComputeIoU(lbl.BoundingBox) >= 0.50))
                 continue;
 
-            list.Add((lbl.BoundingBox, lbl.Text, options.ObfuscationStyle, options.ObfuscationColorHex, "auto-label"));
+            list.Add((lbl.BoundingBox, lbl.Text, options.ObfuscationStyle, options.ObfuscationColorHex, "auto-label", lbl.Quad));
         }
 
         return list;

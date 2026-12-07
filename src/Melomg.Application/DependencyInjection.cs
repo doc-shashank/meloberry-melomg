@@ -1,4 +1,5 @@
 using Melomg.Application.Addressing;
+using Melomg.Application.UseCases.Config;
 using Melomg.Application.UseCases.Diagnostics;
 using Melomg.Application.UseCases.Documents;
 using Melomg.Application.UseCases.Extraction;
@@ -26,6 +27,7 @@ public static class DependencyInjection
             .AddScoped<RemoveFigureMaskHandler>()
             .AddScoped<ClearFigureMasksHandler>()
             .AddScoped<ExtractFiguresHandler>()
+            .AddScoped<ExtractTextHandler>()
             .AddScoped<RenderPagesHandler>()
             .AddScoped<GetModelInfoHandler>()
             .AddScoped<SetModelHandler>()
@@ -36,6 +38,10 @@ public static class DependencyInjection
             .AddScoped<UninstallRuntimeHandler>()
             .AddScoped<GetCacheStatusHandler>()
             .AddScoped<ClearCacheHandler>()
+            .AddScoped<GetDefaultsHandler>()
+            .AddScoped<UpdateDefaultsHandler>()
+            .AddScoped<ResetDefaultsHandler>()
+            .AddScoped<GetControlPanelStateHandler>()
             .AddScoped<LintDocumentHandler>();
 
         return services;

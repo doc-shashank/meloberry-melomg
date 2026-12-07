@@ -33,7 +33,10 @@ public sealed record ExtractFiguresCommand(
     bool EmitManifest = false,
     bool Quiet = false,
     bool Verbose = false,
-    Action<string, string, int?, int?, int?>? OnProgress = null);
+    Action<string, string, int?, int?, int?>? OnProgress = null,
+    bool DetectLabelsOnly = false,
+    bool TightBounds = false,
+    bool ExtractContour = false);
 
 public sealed record ExtractFiguresResponse(
     string DocumentId,
@@ -71,7 +74,8 @@ public sealed class ExtractFiguresHandler(
         var optionsResult = ExtractionOptions.Create(
             command.Format, command.Dpi, command.PaddingPx, command.IncludeCaption, command.ObfuscateAllLabels,
             command.ObfuscateLabelPatterns, command.IgnoreSavedMasks, command.ObfuscateStyle, command.ObfuscateColorHex,
-            command.Quality, command.IncludeMetadata, command.NamingMode, command.EmitManifest);
+            command.Quality, command.IncludeMetadata, command.NamingMode, command.EmitManifest,
+            command.DetectLabelsOnly, command.TightBounds, command.ExtractContour);
         if (!optionsResult.IsSuccess) return optionsResult.Error!;
 
         if (string.IsNullOrWhiteSpace(command.Target))
@@ -126,8 +130,9 @@ public sealed class ExtractFiguresHandler(
                 : workingDirectoryProvider.GetCurrentDirectory())
             : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
 
-        var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);
+        var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, command.OnProgress, cancellationToken);
         if (!extractResult.IsSuccess) return extractResult.Error!;
+        command.OnProgress?.Invoke("done", $"Extracted {extractResult.Value.Count} figure(s).", extractResult.Value.Count, targets.Count, 100);
 
         var artifacts = extractResult.Value;
         for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
@@ -206,9 +211,10 @@ public sealed class ExtractFiguresHandler(
             }
         }
 
+        command.OnProgress?.Invoke("parse", $"Analyzing '{Path.GetFileName(fullPdfPath)}'...", null, null, 5);
         var analysisResult = await ModelResolutionHelper.PrepareAndAnalyzePdfAsync(
             fullPdfPath, command.ModelPath, command.ConfidenceThreshold, command.Offline,
-            runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
+            runtimeManager, modelSettings, modelInspector, pdfEngine, command.OnProgress, cancellationToken);
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
 
         var analysis = analysisResult.Value;
@@ -246,8 +252,9 @@ public sealed class ExtractFiguresHandler(
                 ? workingDirectoryProvider.GetCurrentDirectory()
                 : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
 
-            var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);
+            var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, command.OnProgress, cancellationToken);
             if (!extractResult.IsSuccess) return extractResult.Error!;
+            command.OnProgress?.Invoke("done", $"Extracted {extractResult.Value.Count} figure(s).", extractResult.Value.Count, targets.Count, 100);
 
             var artifacts = extractResult.Value;
             if (command.RetainDatabase)
@@ -307,8 +314,9 @@ public sealed class ExtractFiguresHandler(
                 : workingDirectoryProvider.GetCurrentDirectory())
             : workingDirectoryProvider.NormalizeDirectoryPath(command.OutputDirectory);
 
-        var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, cancellationToken);
+        var extractResult = await figureExtractor.ExtractFiguresAsync(document, targets, options, outDir, command.OnProgress, cancellationToken);
         if (!extractResult.IsSuccess) return extractResult.Error!;
+        command.OnProgress?.Invoke("done", $"Extracted {extractResult.Value.Count} figure(s).", extractResult.Value.Count, targets.Count, 100);
 
         var artifacts = extractResult.Value;
         for (int i = 0; i < targets.Count && i < artifacts.Count; i++)

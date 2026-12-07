@@ -60,6 +60,7 @@ internal static class YoloLayoutDecoder
     {
         var rawFigures = new List<(BoundingBox Box, double Score, FigureCategory Category, string Label)>();
         var rawCaptions = new List<(BoundingBox Box, double Score)>();
+        var rawTextRegions = new List<(BoundingBox Box, double Score, bool IsTitle)>();
         bool needsNms = false;
 
         if (dims.Length == 3 && dims[0] == 1)
@@ -88,7 +89,7 @@ internal static class YoloLayoutDecoder
                     if (score < confidenceThreshold) continue;
                     float x1 = data[o], y1 = data[o + 1], x2 = data[o + 2], y2 = data[o + 3];
                     if (x2 <= 2f && y2 <= 2f && inputW > 32) { x1 *= inputW; x2 *= inputW; y1 *= inputH; y2 *= inputH; }
-                    ClassifyAndCollect(x1, y1, x2, y2, score, (int)Math.Round(data[o + 5]), inputW, inputH, scale, padX, padY, origWidth, origHeight, customClasses, rawFigures, rawCaptions);
+                    ClassifyAndCollect(x1, y1, x2, y2, score, (int)Math.Round(data[o + 5]), inputW, inputH, scale, padX, padY, origWidth, origHeight, customClasses, rawFigures, rawCaptions, rawTextRegions);
                 }
             }
             else if (isTransposedV8)
@@ -141,7 +142,7 @@ internal static class YoloLayoutDecoder
         void CollectCenterBox(float cx, float cy, float w, float h, float score, int cls)
         {
             if (w <= 2f && h <= 2f && inputW > 32) { cx *= inputW; w *= inputW; cy *= inputH; h *= inputH; }
-            ClassifyAndCollect(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f, score, cls, inputW, inputH, scale, padX, padY, origWidth, origHeight, customClasses, rawFigures, rawCaptions);
+            ClassifyAndCollect(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f, score, cls, inputW, inputH, scale, padX, padY, origWidth, origHeight, customClasses, rawFigures, rawCaptions, rawTextRegions);
         }
 
         var keptFigures = new List<NeuralFigureBox>();
@@ -159,7 +160,14 @@ internal static class YoloLayoutDecoder
                 keptCaptions.Add(cap.Box);
         }
 
-        return new NeuralLayoutOutput(keptFigures, keptCaptions);
+        var keptText = new List<NeuralTextRegion>();
+        foreach (var tr in rawTextRegions.OrderByDescending(t => t.Score))
+        {
+            if (!keptText.Any(k => k.NormalizedBox.ComputeIoU(tr.Box) > 0.65))
+                keptText.Add(new NeuralTextRegion(tr.Box, Math.Round(tr.Score, 4), tr.IsTitle));
+        }
+
+        return new NeuralLayoutOutput(keptFigures, keptCaptions, keptText.Count > 0 ? keptText : null);
     }
 
     private static void ClassifyAndCollect(
@@ -167,7 +175,8 @@ internal static class YoloLayoutDecoder
         int inputW, int inputH, float scale, float padX, float padY, int origWidth, int origHeight,
         IReadOnlyList<string>? customClasses,
         List<(BoundingBox Box, double Score, FigureCategory Category, string Label)> figures,
-        List<(BoundingBox Box, double Score)> captions)
+        List<(BoundingBox Box, double Score)> captions,
+        List<(BoundingBox Box, double Score, bool IsTitle)> textRegions)
     {
         float denomW = Math.Max(1f, origWidth * scale), denomH = Math.Max(1f, origHeight * scale);
         double nx1 = Math.Clamp((x1 - padX) / denomW, 0.0, 1.0), ny1 = Math.Clamp((y1 - padY) / denomH, 0.0, 1.0);
@@ -184,6 +193,18 @@ internal static class YoloLayoutDecoder
         if (lower is "figure_caption" or "picture_caption" or "image_caption" or "diagram_caption" or "chart_caption" or "caption")
         {
             captions.Add((normBox, score));
+            return;
+        }
+
+        if (lower is "title" or "section_header" or "heading")
+        {
+            textRegions.Add((normBox, score, IsTitle: true));
+            return;
+        }
+
+        if (lower is "plain text" or "text" or "paragraph" or "list_item")
+        {
+            textRegions.Add((normBox, score, IsTitle: false));
             return;
         }
 

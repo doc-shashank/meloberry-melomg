@@ -28,13 +28,15 @@ public sealed class ExtractCliCommand : CliCommand
             {
                 "format", "dpi", "quality", "padding", "naming",
                 "include-caption", "mask-all", "mask-match", "mask-style", "mask-color",
-                "no-masks", "meta", "manifest", "keep-overlay", "retain-db",
-                "offline", "quiet", "verbose", "confidence"
+                "no-masks", "detect-labels", "tight-bounds", "contour", "meta", "manifest",
+                "keep-overlay", "retain-db", "offline", "quiet", "verbose", "confidence"
             }))
     {
     }
 
-    public sealed class Handler(ExtractFiguresHandler useCase) : ICommandHandler
+    public sealed class Handler(
+        ExtractFiguresHandler useCase,
+        Melomg.Application.Abstractions.IDefaultSettingsRepository defaultsRepository) : ICommandHandler
     {
         public async Task<int> InvokeAsync(CliInvocationContext context)
         {
@@ -48,25 +50,36 @@ public sealed class ExtractCliCommand : CliCommand
             if (!CliCommandHelpers.TryGetDoubleOption(context, "confidence", out var confOpt, out int confErr))
                 return confErr;
 
+            var savedDefaults = await defaultsRepository.GetDefaultsAsync(context.CancellationToken);
+
             string format = context.NamedOptions.TryGetValue("format", out var fmt) && !string.IsNullOrWhiteSpace(fmt)
                 ? fmt
-                : "png";
+                : savedDefaults.Format;
             context.NamedOptions.TryGetValue("quality", out var qualityOpt);
+            string? effectiveQuality = !string.IsNullOrWhiteSpace(qualityOpt) ? qualityOpt : savedDefaults.Quality;
+            int? effectiveDpi = dpiOpt ?? (string.IsNullOrWhiteSpace(qualityOpt) ? savedDefaults.Dpi : null);
             context.NamedOptions.TryGetValue("naming", out var namingOpt);
-            int padding = padOpt ?? ExtractionOptions.DefaultPaddingPx;
-            bool includeCaption = context.NamedOptions.ContainsKey("include-caption");
+            string effectiveNaming = !string.IsNullOrWhiteSpace(namingOpt) ? namingOpt : savedDefaults.NamingMode;
+            int padding = padOpt ?? savedDefaults.PaddingPx;
+            bool includeCaption = context.NamedOptions.ContainsKey("include-caption") || savedDefaults.IncludeCaption;
             bool maskAll = context.NamedOptions.ContainsKey("mask-all");
+            bool detectLabelsOnly = context.NamedOptions.ContainsKey("detect-labels") ||
+                                    (!maskAll && savedDefaults.MaskMode == MaskOutputMode.MetadataOnly);
+            bool tightBounds = context.NamedOptions.ContainsKey("tight-bounds") || savedDefaults.TightBounds;
+            bool extractContour = context.NamedOptions.ContainsKey("contour") || savedDefaults.ExtractContour;
             bool ignoreSavedMasks = context.NamedOptions.ContainsKey("no-masks");
-            bool includeMetadata = context.NamedOptions.ContainsKey("meta");
+            bool includeMetadata = context.NamedOptions.ContainsKey("meta") || savedDefaults.IncludeMetadata;
             bool keepOverlay = context.NamedOptions.ContainsKey("keep-overlay");
             bool retainDb = context.NamedOptions.ContainsKey("retain-db");
-            bool offline = context.NamedOptions.ContainsKey("offline");
-            bool emitManifest = context.NamedOptions.ContainsKey("manifest");
+            bool offline = context.NamedOptions.ContainsKey("offline") || savedDefaults.OfflineByDefault;
+            bool emitManifest = context.NamedOptions.ContainsKey("manifest") || savedDefaults.EmitManifest;
             bool quiet = context.NamedOptions.ContainsKey("quiet");
             bool verbose = context.NamedOptions.ContainsKey("verbose");
             context.NamedOptions.TryGetValue("mask-match", out var maskPatterns);
             context.NamedOptions.TryGetValue("mask-style", out var maskStyle);
+            string effectiveMaskStyle = !string.IsNullOrWhiteSpace(maskStyle) ? maskStyle : Melomg.Domain.Documents.FigureLabelMask.FormatStyle(savedDefaults.MaskStyle);
             context.NamedOptions.TryGetValue("mask-color", out var maskColor);
+            string effectiveMaskColor = !string.IsNullOrWhiteSpace(maskColor) ? maskColor : savedDefaults.MaskColorHex;
 
             string target = context.PositionalArgs[0];
             var selectors = context.PositionalArgs.Count > 1
@@ -91,26 +104,29 @@ public sealed class ExtractCliCommand : CliCommand
                     selectors,
                     context.GlobalOptions.OutputDirectory,
                     format,
-                    dpiOpt,
+                    effectiveDpi,
                     padding,
                     includeCaption,
                     maskAll,
                     maskPatterns,
                     ignoreSavedMasks,
-                    maskStyle,
-                    maskColor,
-                    qualityOpt,
-                    namingOpt ?? ExtractionOptions.DefaultNamingMode,
+                    effectiveMaskStyle,
+                    effectiveMaskColor,
+                    effectiveQuality,
+                    effectiveNaming,
                     includeMetadata,
                     keepOverlay,
                     retainDb,
                     offline,
                     context.GlobalOptions.ModelPath,
                     confOpt,
-                    emitManifest,
-                    quiet,
-                    verbose,
-                    progressCb),
+                    EmitManifest: emitManifest,
+                    Quiet: quiet,
+                    Verbose: verbose,
+                    OnProgress: progressCb,
+                    DetectLabelsOnly: detectLabelsOnly,
+                    TightBounds: tightBounds,
+                    ExtractContour: extractContour),
                 context.CancellationToken);
 
             if (!res.IsSuccess)

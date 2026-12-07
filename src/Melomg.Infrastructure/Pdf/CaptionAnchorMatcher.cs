@@ -139,9 +139,13 @@ internal static class CaptionAnchorMatcher
                     minX,
                     minY,
                     Math.Max(1, maxX - minX),
-                    Math.Max(1, maxY - minY),
+                    Math.Max(prev.FontSize, span.FontSize),
                     string.Concat(prev.Text.TrimEnd(), joiner, span.Text.TrimStart()),
-                    Math.Max(prev.FontSize, span.FontSize));
+                    Math.Max(1, maxY - minY),
+                    Quad: null,
+                    FontName: prev.FontName ?? span.FontName,
+                    IsBold: prev.IsBold || span.IsBold,
+                    IsItalic: prev.IsItalic && span.IsItalic);
                 combined = true;
                 break;
             }

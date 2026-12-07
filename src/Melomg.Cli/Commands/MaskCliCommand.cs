@@ -25,7 +25,7 @@ public sealed class MaskCliCommand : CliCommand
             ],
             AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "label", "style", "color", "match"
+                "label", "style", "color", "match", "polygon"
             }))
     {
     }
@@ -62,13 +62,29 @@ public sealed class MaskCliCommand : CliCommand
                     });
                 case "add":
                 {
-                    Span<double> coords = stackalloc double[4];
-                    if (pos.Count != 6 || !CliCommandHelpers.TryParseDoubles(pos, 2, coords))
-                        return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: mask <figAddr> add <x> <y> <w> <h> [--label text] [--style solid|blur|pixelate|whiteout] [--color #RRGGBB]", context.GlobalOptions.Json);
-
                     context.NamedOptions.TryGetValue("label", out var labelText);
                     context.NamedOptions.TryGetValue("style", out var style);
                     context.NamedOptions.TryGetValue("color", out var color);
+
+                    if (context.NamedOptions.TryGetValue("polygon", out var rawPoly) && !string.IsNullOrWhiteSpace(rawPoly))
+                    {
+                        if (pos.Count != 2)
+                            return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: mask <figAddr> add --polygon \"x1,y1;x2,y2;x3,y3;...\" [--label text] [--style solid|blur|pixelate|whiteout] [--color #RRGGBB]", context.GlobalOptions.Json);
+
+                        var polyRes = Melomg.Domain.Documents.PolygonRegion.TryParse(rawPoly);
+                        if (!polyRes.IsSuccess)
+                            return polyRes.ToExitCode(context.Console, context.GlobalOptions.Json);
+
+                        var bb = polyRes.Value.ComputeBoundingBox();
+                        return CliCommandHelpers.Finish(
+                            context,
+                            await addHandler.HandleAsync(new AddFigureMaskCommand(figAddr, bb.X, bb.Y, bb.Width, bb.Height, labelText, style, color, polyRes.Value.Points), context.CancellationToken),
+                            v => $"Added polygon mask #{v.AddedMask.Index} ({v.AddedMask.Style}) to {v.FigureId}.");
+                    }
+
+                    Span<double> coords = stackalloc double[4];
+                    if (pos.Count != 6 || !CliCommandHelpers.TryParseDoubles(pos, 2, coords))
+                        return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: mask <figAddr> add <x> <y> <w> <h> [--label text] [--style solid|blur|pixelate|whiteout] [--color #RRGGBB]", context.GlobalOptions.Json);
 
                     return CliCommandHelpers.Finish(
                         context,

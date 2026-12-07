@@ -204,18 +204,19 @@ internal static partial class PdfToUnicodeDecoder
         var imageNames = new HashSet<string>(StringComparer.Ordinal);
         var forms = new Dictionary<string, ParsedPdfFormXObject>(StringComparer.Ordinal);
         var fonts = new Dictionary<string, PdfToUnicodeMap>(StringComparer.Ordinal);
+        var fontInfos = new Dictionary<string, ParsedFontInfo>(StringComparer.Ordinal);
 
         for (int i = chain.Count - 1; i >= 0; i--)
         {
             string? resText = PdfObjectScanner.ResolveSubDictionary(chain[i], "/Resources", objects);
             if (!string.IsNullOrWhiteSpace(resText))
-                PopulateResourcesFromDict(pdfBytes, resText, objects, imageNames, forms, fonts);
+                PopulateResourcesFromDict(pdfBytes, resText, objects, imageNames, forms, fonts, fontInfos);
         }
 
-        if (imageNames.Count == 0 && forms.Count == 0 && fonts.Count == 0 && chain.Count > 0)
-            PopulateResourcesFromDict(pdfBytes, chain[0], objects, imageNames, forms, fonts);
+        if (imageNames.Count == 0 && forms.Count == 0 && fonts.Count == 0 && fontInfos.Count == 0 && chain.Count > 0)
+            PopulateResourcesFromDict(pdfBytes, chain[0], objects, imageNames, forms, fonts, fontInfos);
 
-        return new ParsedPageResources(imageNames, forms, fonts);
+        return new ParsedPageResources(imageNames, forms, fonts, fontInfos);
     }
 
     internal static ParsedPageResources MergeFormResources(
@@ -231,9 +232,12 @@ internal static partial class PdfToUnicodeDecoder
         var imageNames = new HashSet<string>(parent.ImageNames, StringComparer.Ordinal);
         var forms = new Dictionary<string, ParsedPdfFormXObject>(parent.Forms, StringComparer.Ordinal);
         var fonts = new Dictionary<string, PdfToUnicodeMap>(parent.ToUnicodeFonts, StringComparer.Ordinal);
+        var fontInfos = parent.Fonts is not null
+            ? new Dictionary<string, ParsedFontInfo>(parent.Fonts, StringComparer.Ordinal)
+            : new Dictionary<string, ParsedFontInfo>(StringComparer.Ordinal);
 
-        PopulateResourcesFromDict(pdfBytes, resText, objects, imageNames, forms, fonts);
-        return new ParsedPageResources(imageNames, forms, fonts);
+        PopulateResourcesFromDict(pdfBytes, resText, objects, imageNames, forms, fonts, fontInfos);
+        return new ParsedPageResources(imageNames, forms, fonts, fontInfos);
     }
 
     private static void PopulateResourcesFromDict(
@@ -242,7 +246,8 @@ internal static partial class PdfToUnicodeDecoder
         Dictionary<int, PdfObjectEntry> objects,
         HashSet<string> imageNames,
         Dictionary<string, ParsedPdfFormXObject> forms,
-        Dictionary<string, PdfToUnicodeMap> fonts)
+        Dictionary<string, PdfToUnicodeMap> fonts,
+        Dictionary<string, ParsedFontInfo> fontInfos)
     {
         string? xObjText = PdfObjectScanner.ResolveSubDictionary(resourceText, "/XObject", objects);
         if (!string.IsNullOrWhiteSpace(xObjText))
@@ -294,19 +299,174 @@ internal static partial class PdfToUnicodeDecoder
                 if (!int.TryParse(m.Groups[2].Value, out int fontObjId)) continue;
                 if (!objects.TryGetValue(fontObjId, out var fontObj)) continue;
 
+                PdfToUnicodeMap? map = null;
                 var toUnicodeMatch = ToUnicodeRefRegex().Match(fontObj.DictionaryText);
-                if (!toUnicodeMatch.Success) continue;
-                if (!int.TryParse(toUnicodeMatch.Groups[1].Value, out int cmapObjId)) continue;
-                if (!objects.TryGetValue(cmapObjId, out var cmapObj) || cmapObj.StreamOffset < 0 || cmapObj.StreamLength <= 0) continue;
+                if (toUnicodeMatch.Success &&
+                    int.TryParse(toUnicodeMatch.Groups[1].Value, out int cmapObjId) &&
+                    objects.TryGetValue(cmapObjId, out var cmapObj) &&
+                    cmapObj.StreamOffset >= 0 &&
+                    cmapObj.StreamLength > 0)
+                {
+                    var decodedCmap = PdfObjectScanner.DecodeStreamPayload(
+                        cmapObj.DictionaryText,
+                        new ReadOnlySpan<byte>(pdfBytes, cmapObj.StreamOffset, cmapObj.StreamLength));
+                    var parsedMap = ParseToUnicodeCMap(Encoding.Latin1.GetString(decodedCmap));
+                    if (parsedMap.CharMap.Count > 0)
+                    {
+                        map = parsedMap;
+                        fonts[fontName] = parsedMap;
+                    }
+                }
 
-                var decodedCmap = PdfObjectScanner.DecodeStreamPayload(
-                    cmapObj.DictionaryText,
-                    new ReadOnlySpan<byte>(pdfBytes, cmapObj.StreamOffset, cmapObj.StreamLength));
-                var map = ParseToUnicodeCMap(Encoding.Latin1.GetString(decodedCmap));
-                if (map.CharMap.Count > 0)
-                    fonts[fontName] = map;
+                fontInfos[fontName] = ParseFontInfo(fontName, fontObj.DictionaryText, objects, map);
             }
         }
+    }
+
+    private static ParsedFontInfo ParseFontInfo(
+        string fontName,
+        string fontDict,
+        Dictionary<int, PdfObjectEntry> objects,
+        PdfToUnicodeMap? map)
+    {
+        bool isComposite = fontDict.Contains("/Type0", StringComparison.Ordinal);
+        string? baseFont = null;
+        var bfMatch = BaseFontRegex().Match(fontDict);
+        if (bfMatch.Success)
+            baseFont = bfMatch.Groups[1].Value;
+
+        string styleSource = baseFont ?? string.Empty;
+        string descriptorDict = string.Empty;
+        var descMatch = FontDescriptorRefRegex().Match(fontDict);
+        if (descMatch.Success &&
+            int.TryParse(descMatch.Groups[1].Value, out int descId) &&
+            objects.TryGetValue(descId, out var descObj))
+        {
+            descriptorDict = descObj.DictionaryText;
+        }
+
+        bool isBold = styleSource.Contains("Bold", StringComparison.OrdinalIgnoreCase) ||
+                      styleSource.Contains("Black", StringComparison.OrdinalIgnoreCase) ||
+                      styleSource.Contains("Heavy", StringComparison.OrdinalIgnoreCase) ||
+                      styleSource.Contains("Semibold", StringComparison.OrdinalIgnoreCase) ||
+                      styleSource.Contains("Demi", StringComparison.OrdinalIgnoreCase) ||
+                      (PdfObjectScanner.TryParseIntEntry(descriptorDict, "/FontWeight", out int fw) && fw >= 600);
+
+        bool isItalic = styleSource.Contains("Italic", StringComparison.OrdinalIgnoreCase) ||
+                        styleSource.Contains("Oblique", StringComparison.OrdinalIgnoreCase) ||
+                        (PdfObjectScanner.TryParseIntEntry(descriptorDict, "/Flags", out int flags) && (flags & 64) != 0);
+
+        if (!isBold && PdfObjectScanner.TryParseIntEntry(descriptorDict, "/Flags", out int flagsBold) && (flagsBold & (1 << 18)) != 0)
+            isBold = true;
+
+        double defaultWidth = PdfObjectScanner.TryParseIntEntry(descriptorDict, "/MissingWidth", out int mw) && mw > 0
+            ? mw
+            : 520.0;
+
+        int firstChar = PdfObjectScanner.TryParseIntEntry(fontDict, "/FirstChar", out int fc) ? fc : 0;
+        double[]? simpleWidths = null;
+
+        var widthsInlineMatch = WidthsArrayRegex().Match(fontDict);
+        string? widthsBody = widthsInlineMatch.Success ? widthsInlineMatch.Groups[1].Value : null;
+        if (widthsBody is null)
+        {
+            var widthsRefMatch = WidthsRefRegex().Match(fontDict);
+            if (widthsRefMatch.Success &&
+                int.TryParse(widthsRefMatch.Groups[1].Value, out int wObjId) &&
+                objects.TryGetValue(wObjId, out var wObj))
+            {
+                var innerArr = BracketArrayRegex().Match(wObj.DictionaryText);
+                if (innerArr.Success)
+                    widthsBody = innerArr.Groups[1].Value;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(widthsBody))
+            simpleWidths = ParseDoubleList(widthsBody);
+
+        Dictionary<uint, double>? cidWidths = null;
+        if (isComposite)
+        {
+            var descFontsMatch = DescendantFontsRegex().Match(fontDict);
+            if (descFontsMatch.Success &&
+                int.TryParse(descFontsMatch.Groups[1].Value, out int cidFontId) &&
+                objects.TryGetValue(cidFontId, out var cidFontObj))
+            {
+                if (PdfObjectScanner.TryParseIntEntry(cidFontObj.DictionaryText, "/DW", out int dw) && dw > 0)
+                    defaultWidth = dw;
+                else
+                    defaultWidth = 520.0;
+
+                var wMatch = CidWidthArrayRegex().Match(cidFontObj.DictionaryText);
+                if (wMatch.Success)
+                    cidWidths = ParseCidWidths(wMatch.Groups[1].Value);
+            }
+        }
+
+        return new ParsedFontInfo(
+            fontName, baseFont, isBold, isItalic, isComposite,
+            firstChar, simpleWidths, defaultWidth, cidWidths, map);
+    }
+
+    private static double[] ParseDoubleList(string body)
+    {
+        var tokens = body.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var vals = new List<double>(tokens.Length);
+        foreach (var t in tokens)
+        {
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                vals.Add(v);
+        }
+        return [.. vals];
+    }
+
+    private static Dictionary<uint, double> ParseCidWidths(string body)
+    {
+        var map = new Dictionary<uint, double>();
+        int i = 0;
+        var nums = new List<double>();
+
+        while (i < body.Length)
+        {
+            char ch = body[i];
+            if (char.IsWhiteSpace(ch)) { i++; continue; }
+            if (ch == '[')
+            {
+                int end = body.IndexOf(']', i + 1);
+                if (end < 0) break;
+                if (nums.Count >= 1 && nums[^1] >= 0)
+                {
+                    uint startCid = (uint)nums[^1];
+                    nums.RemoveAt(nums.Count - 1);
+                    var arr = ParseDoubleList(body[(i + 1)..end]);
+                    for (int k = 0; k < arr.Length; k++)
+                        map[startCid + (uint)k] = arr[k];
+                }
+                i = end + 1;
+                continue;
+            }
+
+            int start = i;
+            while (i < body.Length && !char.IsWhiteSpace(body[i]) && body[i] != '[' && body[i] != ']')
+                i++;
+            if (double.TryParse(body[start..i], NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
+            {
+                nums.Add(val);
+                if (nums.Count == 3)
+                {
+                    uint cFirst = (uint)Math.Max(0, nums[0]);
+                    uint cLast = (uint)Math.Max(0, nums[1]);
+                    double wVal = nums[2];
+                    if (cLast >= cFirst && cLast - cFirst <= 4096)
+                    {
+                        for (uint c = cFirst; c <= cLast; c++)
+                            map[c] = wVal;
+                    }
+                    nums.Clear();
+                }
+            }
+        }
+        return map;
     }
 
     internal static PdfToUnicodeMap ParseToUnicodeCMap(string cmapText)
@@ -425,28 +585,53 @@ internal static partial class PdfToUnicodeDecoder
         return Encoding.BigEndianUnicode.GetString(bytes);
     }
 
-    internal static string DecodeTextOperand(string rawToken, PdfToUnicodeMap? cmap)
+    internal static (string Text, double AdvancePts) DecodeTextOperandWithAdvance(
+        string rawToken,
+        ParsedFontInfo? font,
+        PdfToUnicodeMap? cmap,
+        double fontSize,
+        double charSpacing,
+        double wordSpacing,
+        double horizScale)
     {
         if (rawToken.StartsWith('(') && rawToken.EndsWith(')') && rawToken.Length >= 2)
         {
             string lit = PdfContentStreamParser.UnescapePdfString(rawToken[1..^1]);
-            return cmap is not null ? cmap.MapLiteralBytes(lit) : lit;
+            string decoded = cmap is not null ? cmap.MapLiteralBytes(lit) : lit;
+            byte[] rawBytes = Encoding.Latin1.GetBytes(lit);
+            double thousandths = font is not null
+                ? font.EstimateAdvanceThousandths(rawBytes, decoded, charSpacing, wordSpacing, fontSize)
+                : EstimateFallbackThousandths(decoded, charSpacing, wordSpacing, fontSize);
+            return (decoded, (thousandths / 1000.0) * fontSize * horizScale);
         }
 
         if (rawToken.StartsWith('<') && rawToken.EndsWith('>') && rawToken.Length >= 3 && !rawToken.StartsWith("<<", StringComparison.Ordinal))
         {
             string hex = rawToken[1..^1];
-            if (cmap is not null && cmap.TryDecodeHex(hex, out var mapped))
-                return mapped;
-            return DecodeAsciiFallbackHex(hex);
+            byte[] rawBytes = HexToBytes(hex);
+            string decoded = (cmap is not null && cmap.TryDecodeHex(hex, out var mapped))
+                ? mapped
+                : DecodeAsciiFallbackHex(hex);
+            double thousandths = font is not null
+                ? font.EstimateAdvanceThousandths(rawBytes, decoded, charSpacing, wordSpacing, fontSize)
+                : EstimateFallbackThousandths(decoded, charSpacing, wordSpacing, fontSize);
+            return (decoded, (thousandths / 1000.0) * fontSize * horizScale);
         }
 
-        return string.Empty;
+        return (string.Empty, 0.0);
     }
 
-    internal static string DecodeTjArrayOperand(string rawArray, PdfToUnicodeMap? cmap)
+    internal static (string Text, double AdvancePts) DecodeTjArrayWithAdvance(
+        string rawArray,
+        ParsedFontInfo? font,
+        PdfToUnicodeMap? cmap,
+        double fontSize,
+        double charSpacing,
+        double wordSpacing,
+        double horizScale)
     {
         var sb = new StringBuilder();
+        double totalPts = 0.0;
         int i = 0;
         while (i < rawArray.Length)
         {
@@ -470,7 +655,13 @@ internal static partial class PdfToUnicodeDecoder
                     }
                 }
                 string lit = PdfContentStreamParser.UnescapePdfString(rawArray[start..i]);
-                sb.Append(cmap is not null ? cmap.MapLiteralBytes(lit) : lit);
+                string decoded = cmap is not null ? cmap.MapLiteralBytes(lit) : lit;
+                sb.Append(decoded);
+                byte[] rawBytes = Encoding.Latin1.GetBytes(lit);
+                double thousandths = font is not null
+                    ? font.EstimateAdvanceThousandths(rawBytes, decoded, charSpacing, wordSpacing, fontSize)
+                    : EstimateFallbackThousandths(decoded, charSpacing, wordSpacing, fontSize);
+                totalPts += (thousandths / 1000.0) * fontSize * horizScale;
                 if (i < rawArray.Length && rawArray[i] == ')') i++;
             }
             else if (rawArray[i] == '<')
@@ -478,10 +669,15 @@ internal static partial class PdfToUnicodeDecoder
                 int end = rawArray.IndexOf('>', i + 1);
                 if (end < 0) break;
                 string hex = rawArray[(i + 1)..end];
-                if (cmap is not null && cmap.TryDecodeHex(hex, out var mapped))
-                    sb.Append(mapped);
-                else
-                    sb.Append(DecodeAsciiFallbackHex(hex));
+                byte[] rawBytes = HexToBytes(hex);
+                string decoded = (cmap is not null && cmap.TryDecodeHex(hex, out var mapped))
+                    ? mapped
+                    : DecodeAsciiFallbackHex(hex);
+                sb.Append(decoded);
+                double thousandths = font is not null
+                    ? font.EstimateAdvanceThousandths(rawBytes, decoded, charSpacing, wordSpacing, fontSize)
+                    : EstimateFallbackThousandths(decoded, charSpacing, wordSpacing, fontSize);
+                totalPts += (thousandths / 1000.0) * fontSize * horizScale;
                 i = end + 1;
             }
             else if (char.IsDigit(rawArray[i]) || rawArray[i] == '-')
@@ -490,16 +686,51 @@ internal static partial class PdfToUnicodeDecoder
                 i++;
                 while (i < rawArray.Length && (char.IsDigit(rawArray[i]) || rawArray[i] == '.'))
                     i++;
-                if (double.TryParse(rawArray[numStart..i], NumberStyles.Float, CultureInfo.InvariantCulture, out double kern) && kern < -120)
-                    sb.Append(' ');
+                if (double.TryParse(rawArray[numStart..i], NumberStyles.Float, CultureInfo.InvariantCulture, out double kern))
+                {
+                    if (kern < -120)
+                        sb.Append(' ');
+                    totalPts -= (kern / 1000.0) * fontSize * horizScale;
+                }
             }
             else
             {
                 i++;
             }
         }
-        return sb.ToString();
+        return (sb.ToString(), Math.Max(0.5, totalPts));
     }
+
+    private static double EstimateFallbackThousandths(string text, double charSpacing, double wordSpacing, double fontSize)
+    {
+        double total = 0.0;
+        foreach (char ch in text)
+        {
+            total += ParsedFontInfo.EstimateProportionalCharWidthThousandths(ch);
+            if (ch == ' ' && fontSize > 0)
+                total += (wordSpacing / fontSize) * 1000.0;
+        }
+        if (text.Length > 0 && fontSize > 0 && Math.Abs(charSpacing) > 1e-6)
+            total += text.Length * (charSpacing / fontSize) * 1000.0;
+        return total;
+    }
+
+    private static byte[] HexToBytes(string hex)
+    {
+        string s = string.Concat(hex.Where(Uri.IsHexDigit));
+        if (s.Length == 0) return [];
+        if (s.Length % 2 != 0) s += '0';
+        var bytes = new byte[s.Length / 2];
+        for (int i = 0; i < bytes.Length; i++)
+            byte.TryParse(s.AsSpan(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out bytes[i]);
+        return bytes;
+    }
+
+    internal static string DecodeTextOperand(string rawToken, PdfToUnicodeMap? cmap) =>
+        DecodeTextOperandWithAdvance(rawToken, null, cmap, 10.0, 0, 0, 1.0).Text;
+
+    internal static string DecodeTjArrayOperand(string rawArray, PdfToUnicodeMap? cmap) =>
+        DecodeTjArrayWithAdvance(rawArray, null, cmap, 10.0, 0, 0, 1.0).Text;
 
     private static string DecodeAsciiFallbackHex(string hex)
     {
@@ -550,4 +781,25 @@ internal static partial class PdfToUnicodeDecoder
 
     [GeneratedRegex(@"/Subtype\s*/Form\b", RegexOptions.Compiled)]
     private static partial Regex SubtypeFormRegex();
+
+    [GeneratedRegex(@"/BaseFont\s*/([^\s/<>\[\]()]+)", RegexOptions.Compiled)]
+    private static partial Regex BaseFontRegex();
+
+    [GeneratedRegex(@"/FontDescriptor\s+(\d+)\s+\d+\s+R\b", RegexOptions.Compiled)]
+    private static partial Regex FontDescriptorRefRegex();
+
+    [GeneratedRegex(@"/Widths\s*\[(.*?)\]", RegexOptions.Singleline | RegexOptions.Compiled)]
+    private static partial Regex WidthsArrayRegex();
+
+    [GeneratedRegex(@"/Widths\s+(\d+)\s+\d+\s+R\b", RegexOptions.Compiled)]
+    private static partial Regex WidthsRefRegex();
+
+    [GeneratedRegex(@"\[(.*?)\]", RegexOptions.Singleline | RegexOptions.Compiled)]
+    private static partial Regex BracketArrayRegex();
+
+    [GeneratedRegex(@"/DescendantFonts\s*\[\s*(\d+)\s+\d+\s+R\b", RegexOptions.Compiled)]
+    private static partial Regex DescendantFontsRegex();
+
+    [GeneratedRegex(@"/W\s*\[(.*)\](?=\s*(?:/|>>|$))", RegexOptions.Singleline | RegexOptions.Compiled)]
+    private static partial Regex CidWidthArrayRegex();
 }

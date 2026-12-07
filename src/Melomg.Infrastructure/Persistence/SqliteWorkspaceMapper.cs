@@ -32,6 +32,11 @@ internal static class SqliteWorkspaceMapper
         ("NormalizedNumber", "TEXT NULL")
     ];
 
+    private static readonly (string Name, string Definition)[] MaskOptionalColumns =
+    [
+        ("PolygonJson", "TEXT NULL")
+    ];
+
     internal static SqliteConnection OpenWorkspaceConnection(string dbPath) =>
         new(new SqliteConnectionStringBuilder
         {
@@ -66,7 +71,22 @@ internal static class SqliteWorkspaceMapper
             CREATE TABLE IF NOT EXISTS DocumentFigureMasks (
                 FigureId TEXT NOT NULL, MaskIndex INTEGER NOT NULL, BboxX REAL NOT NULL, BboxY REAL NOT NULL,
                 BboxW REAL NOT NULL, BboxH REAL NOT NULL, LabelText TEXT NULL, Style TEXT NOT NULL, ColorHex TEXT NULL,
+                PolygonJson TEXT NULL,
                 PRIMARY KEY (FigureId, MaskIndex)
+            );
+            CREATE TABLE IF NOT EXISTS DocumentTextBlocks (
+                BlockIndex INTEGER PRIMARY KEY,
+                PageNumber INTEGER NOT NULL,
+                Kind TEXT NOT NULL,
+                HeadingLevel INTEGER NULL,
+                Text TEXT NOT NULL,
+                BboxX REAL NOT NULL,
+                BboxY REAL NOT NULL,
+                BboxW REAL NOT NULL,
+                BboxH REAL NOT NULL,
+                FontSize REAL NOT NULL,
+                IsBold INTEGER NOT NULL DEFAULT 0,
+                IsItalic INTEGER NOT NULL DEFAULT 0
             );
             """,
             cancellationToken);
@@ -78,6 +98,7 @@ internal static class SqliteWorkspaceMapper
     {
         await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentMeta", MetaOptionalColumns, cancellationToken);
         await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentFigures", FigureOptionalColumns, cancellationToken);
+        await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentFigureMasks", MaskOptionalColumns, cancellationToken);
     }
 
     internal static async Task WriteDocumentAsync(
@@ -148,17 +169,20 @@ internal static class SqliteWorkspaceMapper
 
             foreach (var m in f.LabelMasks)
             {
+                string? polyJson = m.Polygon is { Points.Count: >= 3 }
+                    ? JsonSerializer.Serialize(m.Polygon.Points, ModelSettingsJsonContext.Default.IReadOnlyListPdfPoint)
+                    : null;
                 await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
                     conn, tx,
                     """
                     INSERT INTO DocumentFigureMasks (
-                        FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex
-                    ) VALUES ($figId, $idx, $x, $y, $w, $h, $txt, $style, $color);
+                        FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex, PolygonJson
+                    ) VALUES ($figId, $idx, $x, $y, $w, $h, $txt, $style, $color, $poly);
                     """,
                     cancellationToken,
                     ("$figId", f.Id), ("$idx", m.Index), ("$x", m.BoundingBox.X), ("$y", m.BoundingBox.Y),
                     ("$w", m.BoundingBox.Width), ("$h", m.BoundingBox.Height), ("$txt", m.LabelText),
-                    ("$style", FigureLabelMask.FormatStyle(m.Style)), ("$color", m.ColorHex));
+                    ("$style", FigureLabelMask.FormatStyle(m.Style)), ("$color", m.ColorHex), ("$poly", polyJson));
             }
         }
     }
@@ -188,10 +212,15 @@ internal static class SqliteWorkspaceMapper
                 ? await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            var maskCols = tables.Contains("DocumentFigureMasks")
+                ? await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigureMasks", cancellationToken)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             bool missingMeta = MetaOptionalColumns.Any(c => !metaCols.Contains(c.Name));
             bool missingFig = tables.Contains("DocumentFigures") && FigureOptionalColumns.Any(c => !figCols.Contains(c.Name));
+            bool missingMask = tables.Contains("DocumentFigureMasks") && MaskOptionalColumns.Any(c => !maskCols.Contains(c.Name));
 
-            if (missingMeta || missingFig)
+            if (missingMeta || missingFig || missingMask)
             {
                 try
                 {
@@ -199,6 +228,8 @@ internal static class SqliteWorkspaceMapper
                     metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
                     if (tables.Contains("DocumentFigures"))
                         figCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken);
+                    if (tables.Contains("DocumentFigureMasks"))
+                        maskCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigureMasks", cancellationToken);
                 }
                 catch (SqliteException)
                 {
@@ -320,12 +351,24 @@ internal static class SqliteWorkspaceMapper
                     masksByFigure[figId] = list = [];
 
                 FigureLabelMask.TryParseStyle(reader.GetString(7), out var style);
+                PolygonRegion? polygon = null;
+                if (reader.FieldCount > 9 && !reader.IsDBNull(9))
+                {
+                    try
+                    {
+                        var pts = JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListPdfPoint);
+                        if (pts is { Count: >= 3 })
+                            polygon = new PolygonRegion(pts);
+                    }
+                    catch { }
+                }
                 list.Add(new FigureLabelMask(
                     reader.GetInt32(1),
                     new BoundingBox(reader.GetDouble(2), reader.GetDouble(3), reader.GetDouble(4), reader.GetDouble(5)),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     style,
-                    reader.IsDBNull(8) ? null : reader.GetString(8)));
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    polygon));
             }
         }
 
@@ -375,5 +418,96 @@ internal static class SqliteWorkspaceMapper
             id, title, sourcePdf, storedPdf, sha256, storageDirectory, modelName, conf,
             ingestedAt, pages, figures, workspaceMode, retainDatabase, scannedVocabPrefixes,
             sourceCanonicalPath, sourceSha256, sourceFileSizeBytes, sourceLastWriteTimeUtc);
+    }
+
+    internal static async Task<IReadOnlyList<DocumentTextBlock>?> LoadTextBlocksAsync(string dbPath, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(dbPath)) return null;
+        try
+        {
+            await using var conn = OpenWorkspaceConnection(dbPath);
+            await conn.OpenAsync(cancellationToken);
+            await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
+
+            await using (var checkCmd = conn.CreateCommand())
+            {
+                checkCmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='DocumentTextBlocks';";
+                if (Convert.ToInt32(await checkCmd.ExecuteScalarAsync(cancellationToken)) == 0)
+                    return null;
+            }
+
+            var list = new List<DocumentTextBlock>();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText =
+                """
+                SELECT BlockIndex, PageNumber, Kind, HeadingLevel, Text, BboxX, BboxY, BboxW, BboxH, FontSize, IsBold, IsItalic
+                FROM DocumentTextBlocks ORDER BY BlockIndex ASC;
+                """;
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var kind = reader.GetString(2).ToLowerInvariant() switch
+                {
+                    "heading" => TextBlockKind.Heading,
+                    "listitem" => TextBlockKind.ListItem,
+                    "caption" => TextBlockKind.Caption,
+                    "headerfooter" => TextBlockKind.HeaderFooter,
+                    _ => TextBlockKind.Paragraph
+                };
+                list.Add(new DocumentTextBlock(
+                    reader.GetInt32(0),
+                    reader.GetInt32(1),
+                    kind,
+                    reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                    reader.GetString(4),
+                    new BoundingBox(reader.GetDouble(5), reader.GetDouble(6), reader.GetDouble(7), reader.GetDouble(8)),
+                    reader.GetDouble(9),
+                    reader.GetInt32(10) != 0,
+                    reader.GetInt32(11) != 0));
+            }
+            return list.Count > 0 ? list : null;
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static async Task SaveTextBlocksAsync(string dbPath, IReadOnlyList<DocumentTextBlock> blocks, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(dbPath)) return;
+        await using var conn = OpenWorkspaceConnection(dbPath);
+        await conn.OpenAsync(cancellationToken);
+        await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: true);
+        await EnsureWorkspaceSchemaAsync(conn, cancellationToken);
+
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(cancellationToken);
+        await SqliteModelSettingsRepository.ExecuteNonQueryAsync(conn, tx, "DELETE FROM DocumentTextBlocks;", cancellationToken);
+
+        foreach (var b in blocks)
+        {
+            string kindStr = b.Kind switch
+            {
+                TextBlockKind.Heading => "heading",
+                TextBlockKind.ListItem => "listItem",
+                TextBlockKind.Caption => "caption",
+                TextBlockKind.HeaderFooter => "headerFooter",
+                _ => "paragraph"
+            };
+            await SqliteModelSettingsRepository.ExecuteNonQueryAsync(
+                conn, tx,
+                """
+                INSERT INTO DocumentTextBlocks (
+                    BlockIndex, PageNumber, Kind, HeadingLevel, Text, BboxX, BboxY, BboxW, BboxH, FontSize, IsBold, IsItalic
+                ) VALUES ($idx, $page, $kind, $lvl, $txt, $x, $y, $w, $h, $fs, $bold, $italic);
+                """,
+                cancellationToken,
+                ("$idx", b.Index), ("$page", b.PageNumber), ("$kind", kindStr), ("$lvl", b.HeadingLevel),
+                ("$txt", b.Text), ("$x", b.BoundingBoxPts.X), ("$y", b.BoundingBoxPts.Y),
+                ("$w", b.BoundingBoxPts.Width), ("$h", b.BoundingBoxPts.Height), ("$fs", b.FontSize),
+                ("$bold", b.IsBold ? 1 : 0), ("$italic", b.IsItalic ? 1 : 0));
+        }
+
+        await tx.CommitAsync(cancellationToken);
     }
 }

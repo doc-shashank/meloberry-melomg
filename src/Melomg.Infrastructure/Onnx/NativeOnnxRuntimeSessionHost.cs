@@ -9,7 +9,12 @@ namespace Melomg.Infrastructure.Onnx;
 
 public sealed record NeuralFigureBox(BoundingBox NormalizedBox, double Confidence, FigureCategory Category, string ClassLabel);
 
-public sealed record NeuralLayoutOutput(IReadOnlyList<NeuralFigureBox> Figures, IReadOnlyList<BoundingBox> CaptionNormalizedBoxes);
+public sealed record NeuralTextRegion(BoundingBox NormalizedBox, double Confidence, bool IsTitle);
+
+public sealed record NeuralLayoutOutput(
+    IReadOnlyList<NeuralFigureBox> Figures,
+    IReadOnlyList<BoundingBox> CaptionNormalizedBoxes,
+    IReadOnlyList<NeuralTextRegion>? TextRegions = null);
 
 /// <summary>
 /// Manages dynamic Win32 loading of AppData-hosted ONNX Runtime DLLs (DirectML GPU + CPU fallback)
@@ -212,6 +217,80 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
                 }
 
                 return RunSessionAndDecode(entry, inputTensor, scale, padX, padY, pageBitmap.Width, pageBitmap.Height, confidenceThreshold, iouThreshold, out output);
+            }
+            finally
+            {
+                entry.ReleaseLease();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
+        finally
+        {
+            _inferenceLock.ExitReadLock();
+        }
+    }
+
+    /// <summary>
+    /// Runs a generic single-image-input ONNX model (e.g., segmentation or DBNet bitmap text detector)
+    /// reusing the pooled DirectML/CPU <see cref="InferenceSession"/> host.
+    /// </summary>
+    public bool TryRunSingleImageModel(
+        string versionDir, string provider, string modelPath,
+        float[] inputNchwData, int inputWidth, int inputHeight,
+        out float[] outputData, out int[] outputDims, out string? errorMessage)
+    {
+        outputData = [];
+        outputDims = [];
+        errorMessage = null;
+
+        if (!TryEnsureLoaded(versionDir, provider, out errorMessage))
+            return false;
+
+        _inferenceLock.EnterReadLock();
+        try
+        {
+            if (_disposed || _nativeSnapshot is null)
+            {
+                errorMessage = "ONNX runtime was unloaded.";
+                return false;
+            }
+
+            var entry = GetOrCreateSession(modelPath, provider, fallbackClasses: null, inputWidth, inputHeight);
+            try
+            {
+                var inputTensor = new DenseTensor<float>(inputNchwData, [1, 3, inputHeight, inputWidth]);
+                bool isDirectMl = string.Equals(entry.ActiveEngine, "onnxruntime-directml", StringComparison.OrdinalIgnoreCase);
+
+                void Execute(out float[] dataOut, out int[] dimsOut)
+                {
+                    using var results = entry.Session.Run([NamedOnnxValue.CreateFromTensor(entry.InputName, inputTensor)]);
+                    var first = results.FirstOrDefault();
+                    if (first is null)
+                    {
+                        dataOut = [];
+                        dimsOut = [];
+                        return;
+                    }
+                    var outTensor = first.AsTensor<float>();
+                    dataOut = outTensor is DenseTensor<float> dense ? dense.Buffer.ToArray() : outTensor.ToArray();
+                    dimsOut = outTensor.Dimensions.ToArray();
+                }
+
+                if (isDirectMl)
+                {
+                    lock (entry.DirectMlGate)
+                        Execute(out outputData, out outputDims);
+                }
+                else
+                {
+                    Execute(out outputData, out outputDims);
+                }
+
+                return outputData.Length > 0 && outputDims.Length >= 2;
             }
             finally
             {

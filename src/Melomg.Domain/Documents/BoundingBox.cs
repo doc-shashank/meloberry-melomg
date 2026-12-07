@@ -3,6 +3,34 @@ using Melomg.Domain.Errors;
 
 namespace Melomg.Domain.Documents;
 
+public sealed record PdfPoint(double X, double Y);
+
+public sealed record PdfQuad(PdfPoint P1, PdfPoint P2, PdfPoint P3, PdfPoint P4)
+{
+    public IReadOnlyList<PdfPoint> ToPoints() => [P1, P2, P3, P4];
+
+    public bool IsAxisAligned(double angleToleranceDegrees = 1.0)
+    {
+        double dx = P2.X - P1.X;
+        double dy = P2.Y - P1.Y;
+        if (Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6)
+            return true;
+
+        double angleDeg = Math.Abs(Math.Atan2(dy, dx) * (180.0 / Math.PI));
+        double mod90 = angleDeg % 90.0;
+        return mod90 <= angleToleranceDegrees || (90.0 - mod90) <= angleToleranceDegrees;
+    }
+
+    public BoundingBox ToBoundingBox()
+    {
+        double minX = Math.Max(0, Math.Min(Math.Min(P1.X, P2.X), Math.Min(P3.X, P4.X)));
+        double minY = Math.Max(0, Math.Min(Math.Min(P1.Y, P2.Y), Math.Min(P3.Y, P4.Y)));
+        double maxX = Math.Max(minX + 0.5, Math.Max(Math.Max(P1.X, P2.X), Math.Max(P3.X, P4.X)));
+        double maxY = Math.Max(minY + 0.5, Math.Max(Math.Max(P1.Y, P2.Y), Math.Max(P3.Y, P4.Y)));
+        return new BoundingBox(Math.Round(minX, 2), Math.Round(minY, 2), Math.Round(maxX - minX, 2), Math.Round(maxY - minY, 2));
+    }
+}
+
 public sealed record PixelRect(
     int PixelX,
     int PixelY,

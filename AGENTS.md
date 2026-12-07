@@ -42,16 +42,19 @@ melomg/
 │   │   ├── Documents/
 │   │   │   ├── BoundingBox.cs
 │   │   │   ├── DocumentFigure.cs
+│   │   │   ├── DocumentText.cs
 │   │   │   ├── FigureLabelMask.cs
 │   │   │   ├── FigureSequenceAnalyzer.cs
 │   │   │   ├── FigureVocabulary.cs
-│   │   │   └── PdfDocument.cs
+│   │   │   ├── PdfDocument.cs
+│   │   │   └── PolygonRegion.cs
 │   │   ├── Errors/
 │   │   │   └── DomainErrors.cs
 │   │   ├── Extraction/
 │   │   │   ├── ExtractionOptions.cs
 │   │   │   └── FigureQueryParser.cs
 │   │   └── Models/
+│   │       ├── MelomgDefaultsProfile.cs
 │   │       └── OnnxModelProfile.cs
 │   ├── Melomg.Application/
 │   │   ├── Melomg.Application.csproj
@@ -61,7 +64,10 @@ melomg/
 │   │   ├── Addressing/
 │   │   │   └── AddressResolver.cs
 │   │   └── UseCases/
+│   │       ├── Config/
+│   │       │   └── ConfigUseCases.cs
 │   │       ├── Diagnostics/
+│   │       │   ├── CacheUseCases.cs
 │   │       │   └── DiagnosticsUseCases.cs
 │   │       ├── Documents/
 │   │       │   ├── DocumentDtos.cs
@@ -69,6 +75,7 @@ melomg/
 │   │       │   └── IngestPdfUseCase.cs
 │   │       ├── Extraction/
 │   │       │   ├── ExtractFiguresUseCase.cs
+│   │       │   ├── ExtractTextUseCase.cs
 │   │       │   └── RenderPagesUseCase.cs
 │   │       ├── Figures/
 │   │       │   ├── FigureMaskUseCases.cs
@@ -85,10 +92,12 @@ melomg/
 │   │   │   │   └── PngRgbEncoder.cs
 │   │   │   ├── ImageObfuscator.cs
 │   │   │   ├── OverlayDrawer.cs
+│   │   │   ├── PixelContourExtractor.cs
 │   │   │   ├── PngJpegFigureExtractor.cs
 │   │   │   └── RgbCanvasPrimitives.cs
 │   │   ├── Onnx/
 │   │   │   ├── NativeOnnxRuntimeSessionHost.cs
+│   │   │   ├── OnnxAuxiliaryRunners.cs
 │   │   │   ├── OnnxProtobufCodec.cs
 │   │   │   ├── OnnxProtobufEngine.cs
 │   │   │   ├── OnnxRuntimeManager.cs
@@ -101,10 +110,12 @@ melomg/
 │   │   │   ├── PdfContentStreamParser.cs
 │   │   │   ├── PdfObjectScanner.cs
 │   │   │   ├── PdfSceneModels.cs
+│   │   │   ├── PdfTextStructureExtractor.cs
 │   │   │   ├── PdfToUnicodeDecoder.cs
 │   │   │   ├── VisualBoxRefiner.cs
 │   │   │   └── WindowsPdfPageRenderer.cs
 │   │   ├── Persistence/
+│   │   │   ├── DocumentCacheStore.cs
 │   │   │   ├── FileSystemQaOverlayStore.cs
 │   │   │   ├── SqliteDocumentWorkspaceRepository.cs
 │   │   │   ├── SqliteModelSettingsRepository.cs
@@ -112,8 +123,11 @@ melomg/
 │   │   │   └── WorkspaceArtifactCleaner.cs
 │   │   ├── Serialization/
 │   │   │   └── InfrastructureJsonContext.cs
-│   │   └── Services/
-│   │       └── MonotonicTimestampIdGenerator.cs
+│   │   ├── Services/
+│   │   │   └── MonotonicTimestampIdGenerator.cs
+│   │   └── Web/
+│   │       ├── ControlPanelPageBuilder.cs
+│   │       └── HttpControlPanelHost.cs
 │   └── Melomg.Cli/
 │       ├── Melomg.Cli.csproj
 │       ├── Program.cs
@@ -125,13 +139,16 @@ melomg/
 │       │   ├── BatchCliCommand.cs
 │       │   ├── BatchJsonReader.cs
 │       │   ├── BatchStepExecutor.cs
+│       │   ├── CacheCliCommand.cs
+│       │   ├── ConfigCliCommand.cs
 │       │   ├── DiagnosticsCliCommands.cs
 │       │   ├── DocumentCliCommands.cs
 │       │   ├── ExtractAndRenderCliCommands.cs
 │       │   ├── FigureCliCommands.cs
 │       │   ├── MaskCliCommand.cs
 │       │   ├── ModelAndRuntimeCliCommands.cs
-│       │   └── PrimeAndSpecCliCommands.cs
+│       │   ├── PrimeAndSpecCliCommands.cs
+│       │   └── TextCliCommand.cs
 │       ├── Hosting/
 │       │   └── CliApplicationRunner.cs
 │       └── Parsing/
@@ -145,6 +162,7 @@ melomg/
     │   ├── Melomg.CliTests.csproj
     │   ├── BugFixCliRegressionTests.cs
     │   ├── DualBootAndCommandsTests.cs
+    │   ├── NewCapabilitiesCliTests.cs
     │   ├── Phase36ContractTests.cs
     │   └── TestCliHarness.cs
     └── Melomg.UnitTests/
@@ -153,11 +171,13 @@ melomg/
         ├── DomainAndOrderingTests.cs
         ├── FigureQueryParserAndDedupTests.cs
         ├── MonotonicIdGeneratorTests.cs
+        ├── NewCapabilitiesAndFixesTests.cs
         ├── OnnxAndPdfIngestionTests.cs
         ├── OnnxRuntimeAndYoloTests.cs
         ├── PageFigureDetectorTests.cs
         ├── PdfParserUnitTests.cs
         ├── PdfToUnicodeDecoderTests.cs
+        ├── RuntimeAndCacheHygieneTests.cs
         ├── VisualAndCaptionRefinerTests.cs
         └── WorkspaceAndLintTests.cs
 ```

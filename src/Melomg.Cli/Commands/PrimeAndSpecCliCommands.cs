@@ -20,17 +20,19 @@ public sealed class PrimeCliCommand : CliCommand
           ingest <pdf|dir|docId> [-o dir] [opts] Ingest PDF -> returns vocab + outline + anomalies (--project, --refresh, --retain-db, --offline, --quiet, --verbose)
           get <addr> [--view outline|full|ids]  Inspect doc or figure (--page, --category, --min-conf)
           ls [dir]                              List workspaces
-          extract <addr|pdf> [nums|all...] [-o dir] [opts] Crop figure(s) to PNG/JPG; natural queries (e.g. "Fig. 2.1"), dedup reuse with --retain-db (--quality, --dpi, --manifest, --include-caption, --mask-all, --mask-match <pat>, --naming number|id, --quiet)
+          extract <addr|pdf> [nums|all...] [-o dir] [opts] Crop figure(s) to PNG/JPG; natural queries (e.g. "Fig. 2.1"), dedup reuse with --retain-db (--quality, --dpi, --manifest, --include-caption, --mask-all, --mask-match <pat>, --detect-labels, --tight-bounds, --contour, --naming number|id, --quiet)
+          text <pdf|docId|docId#pN> [opts]      Extract headings/paragraphs in reading order (cached in Doc_*.db; --pages, --format markdown|json)
           patch <addr> [file|-] [--set k=v]... [--move idx:shift|exchange] Update title or figure bbox/caption/label/num/category/order
           add <docId> <p> <x> <y> <w> <h>       Register manual figure (--category figure|diagram|chart, --num, --label, --caption)
-          mask <figAddr> <ls|add|auto|rm|clear> Manage label redaction masks
+          mask <figAddr> <ls|add|auto|rm|clear> Manage rectangular or --polygon label redaction masks
           render <docId> <p|all> [-o dir] [--overlay] Render full page(s) for QA
           rm <addr>                             Delete workspace or figure immediately
           check <addr> [--quiet] [--verbose]    Verify PDF SHA-256, bounds, image headers, and sequence anomalies
           batch <file|->                        Run JSON op array ($0.id / $prev.id, e.g. "$0.id#2.1")
-          model <info|set|threshold|reset>      Configure ONNX model
+          model <info|set|threshold|reset>      Configure ONNX model (--role layout|segmentation|text-det)
           runtime <status|install|uninstall>    Manage AppData ONNX Runtime
           cache <status|clear>                  Inspect or clear AppData document cache
+          config <ui|get|set|reset>             Launch localhost Control Panel UI or manage persisted defaults
           version                               CLI version & capabilities
 
         Default workspace: %LOCALAPPDATA%/Meloberry/melomg/cache/docs/Doc_* (unless -o or --project).
@@ -133,6 +135,9 @@ public sealed class SpecCliCommand : CliCommand
               --mask-style solid|blur|pixelate|whiteout
               --mask-color <#RRGGBB>
               --no-masks                (ignore saved masks)
+              --detect-labels           (emit normalized label boxes in JSON/.meta.json without modifying PNG pixels)
+              --tight-bounds            (trim excess whitespace to exact foreground pixel boundaries)
+              --contour                 (extract exact outer silhouette contour polygon in JSON/.meta.json)
               --meta                    (emit .meta.json sidecar per image)
               --manifest                (emit <outDir>/manifest.json mapping num -> path, page, caption)
               --keep-overlay            (do not delete tracked QA overlays)
@@ -158,6 +163,7 @@ public sealed class SpecCliCommand : CliCommand
             Subcommands:
               ls                                      List saved masks + detected text labels
               add <x> <y> <w> <h> [--label t] [--style solid|blur|pixelate|whiteout] [--color #RRGGBB]
+              add --polygon "x1,y1;x2,y2;x3,y3;..." [--label t] [--style ...] [--color ...]
               auto [--match <p1,p2>] [--style ...] [--color ...]
               rm <maskIndex>
               clear

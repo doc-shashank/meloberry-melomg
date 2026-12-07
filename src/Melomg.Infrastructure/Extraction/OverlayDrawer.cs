@@ -60,8 +60,16 @@ internal static class OverlayDrawer
             foreach (var mask in fig.LabelMasks)
             {
                 var (mx, my, mw, mh) = ToPixelBox(mask.BoundingBox, scaleX, scaleY, imgW, imgH);
-                RgbCanvasPrimitives.DrawRectOutline(rgb, imgW, imgH, mx, my, mw, mh, MaskBoxColor, 2);
-                DrawDiagonalHatch(rgb, imgW, imgH, mx, my, mw, mh, MaskBoxColor, spacing: 8);
+                if (mask.Polygon is { Points.Count: >= 3 } poly)
+                {
+                    var pxVerts = poly.Points.Select(p => (p.X * scaleX, p.Y * scaleY)).ToList();
+                    RgbCanvasPrimitives.DrawPolygonOutline(rgb, imgW, imgH, pxVerts, MaskBoxColor, 2);
+                }
+                else
+                {
+                    RgbCanvasPrimitives.DrawRectOutline(rgb, imgW, imgH, mx, my, mw, mh, MaskBoxColor, 2);
+                    DrawDiagonalHatch(rgb, imgW, imgH, mx, my, mw, mh, MaskBoxColor, spacing: 8);
+                }
             }
         }
     }

@@ -436,7 +436,10 @@ internal static class VisualBoxRefiner
         double right = box.Right;
         double bottom = box.Bottom;
 
-        bool HasEdgeInkVertical(double ptX, double ptTop, double ptBottom)
+        // Estimate local background RGB from the bitmap perimeter (handles off-white/tinted pages)
+        var bg = Melomg.Infrastructure.Extraction.PixelContourExtractor.EstimateBorderBackground(rgb, bmp.Width, bmp.Height);
+
+        double EdgeInkRatioVertical(double ptX, double ptTop, double ptBottom)
         {
             int px = Math.Clamp((int)Math.Round(ptX * scaleX), 0, bmp.Width - 1);
             int y0 = Math.Clamp((int)Math.Floor(ptTop * scaleY), 0, bmp.Height - 1);
@@ -445,13 +448,13 @@ internal static class VisualBoxRefiner
             for (int py = y0; py <= y1; py++)
             {
                 int idx = (py * bmp.Width + px) * 3;
-                int lum = (rgb[idx] * 77 + rgb[idx + 1] * 150 + rgb[idx + 2] * 29) >> 8;
-                if (lum < 236) ink++;
+                if (Melomg.Infrastructure.Extraction.PixelContourExtractor.IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, 22))
+                    ink++;
             }
-            return ink / (double)total >= 0.03;
+            return ink / (double)total;
         }
 
-        bool HasEdgeInkHorizontal(double ptY, double ptLeft, double ptRight)
+        double EdgeInkRatioHorizontal(double ptY, double ptLeft, double ptRight)
         {
             int py = Math.Clamp((int)Math.Round(ptY * scaleY), 0, bmp.Height - 1);
             int x0 = Math.Clamp((int)Math.Floor(ptLeft * scaleX), 0, bmp.Width - 1);
@@ -460,25 +463,29 @@ internal static class VisualBoxRefiner
             for (int px = x0; px <= x1; px++)
             {
                 int idx = (py * bmp.Width + px) * 3;
-                int lum = (rgb[idx] * 77 + rgb[idx + 1] * 150 + rgb[idx + 2] * 29) >> 8;
-                if (lum < 236) ink++;
+                if (Melomg.Infrastructure.Extraction.PixelContourExtractor.IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, 22))
+                    ink++;
             }
-            return ink / (double)total >= 0.03;
+            return ink / (double)total;
         }
 
-        for (int step = 0; step < 6; step++)
+        bool HasEdgeInkVertical(double ptX, double ptTop, double ptBottom) => EdgeInkRatioVertical(ptX, ptTop, ptBottom) >= 0.03;
+        bool HasEdgeInkHorizontal(double ptY, double ptLeft, double ptRight) => EdgeInkRatioHorizontal(ptY, ptLeft, ptRight) >= 0.03;
+
+        // 1. Outward expansion pass (up to 18 pts, bounded by header/footer and caption barriers)
+        for (int step = 0; step < 18; step++)
         {
             if (left >= 1.5 && HasEdgeInkVertical(left, top, bottom)) left -= 1.0;
             else break;
         }
 
-        for (int step = 0; step < 6; step++)
+        for (int step = 0; step < 18; step++)
         {
             if (right <= pageW - 1.5 && HasEdgeInkVertical(right, top, bottom)) right += 1.0;
             else break;
         }
 
-        for (int step = 0; step < 6; step++)
+        for (int step = 0; step < 18; step++)
         {
             bool entersHeader = box.Y >= 46 && top - 1.0 < 46;
             bool capAbove = captionBox is not null && captionBox.Bottom <= box.Y + 4 && top - 1.0 <= captionBox.Bottom + 2.5;
@@ -486,11 +493,43 @@ internal static class VisualBoxRefiner
             else break;
         }
 
-        for (int step = 0; step < 6; step++)
+        for (int step = 0; step < 18; step++)
         {
             bool capBelow = captionBox is not null && captionBox.Y >= box.Bottom - 4 && bottom + 1.0 >= captionBox.Y - 2.5;
             if (!capBelow && bottom <= pageH - 1.5 && HasEdgeInkHorizontal(bottom, left, right)) bottom += 1.0;
             else break;
+        }
+
+        // 2. Inward whitespace trim pass (tightens loose YOLO boxes while preserving a 1pt margin and >= 20pt min size)
+        const double trimThreshold = 0.005;
+        const double minTrimDim = 20.0;
+        double maxTrimX = Math.Min(48.0, (right - left - minTrimDim) * 0.45);
+        double maxTrimY = Math.Min(48.0, (bottom - top - minTrimDim) * 0.45);
+
+        if (maxTrimX > 2.0)
+        {
+            double trimmed = 0;
+            while (trimmed < maxTrimX && right - left > minTrimDim && EdgeInkRatioVertical(left, top, bottom) < trimThreshold)
+            { left += 1.0; trimmed += 1.0; }
+            if (trimmed > 1.0) left = Math.Max(box.X, left - 1.0);
+
+            trimmed = 0;
+            while (trimmed < maxTrimX && right - left > minTrimDim && EdgeInkRatioVertical(right, top, bottom) < trimThreshold)
+            { right -= 1.0; trimmed += 1.0; }
+            if (trimmed > 1.0) right = Math.Min(pageW, right + 1.0);
+        }
+
+        if (maxTrimY > 2.0)
+        {
+            double trimmed = 0;
+            while (trimmed < maxTrimY && bottom - top > minTrimDim && EdgeInkRatioHorizontal(top, left, right) < trimThreshold)
+            { top += 1.0; trimmed += 1.0; }
+            if (trimmed > 1.0) top = Math.Max(box.Y, top - 1.0);
+
+            trimmed = 0;
+            while (trimmed < maxTrimY && bottom - top > minTrimDim && EdgeInkRatioHorizontal(bottom, left, right) < trimThreshold)
+            { bottom -= 1.0; trimmed += 1.0; }
+            if (trimmed > 1.0) bottom = Math.Min(pageH, bottom + 1.0);
         }
 
         return new BoundingBox(left, top, Math.Max(4, right - left), Math.Max(4, bottom - top)).ClampToPage(pageW, pageH);

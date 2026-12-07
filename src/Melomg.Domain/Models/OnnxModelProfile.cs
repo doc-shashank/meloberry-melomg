@@ -3,6 +3,47 @@ using Melomg.Domain.Errors;
 
 namespace Melomg.Domain.Models;
 
+public enum ModelRole { Layout, Segmentation, TextDetection }
+
+public static class ModelRoleHelper
+{
+    public static bool TryParse(string? raw, out ModelRole role)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            role = ModelRole.Layout;
+            return false;
+        }
+
+        (bool ok, role) = raw.Trim().ToLowerInvariant() switch
+        {
+            "layout" or "figure" or "doclayout" => (true, ModelRole.Layout),
+            "segmentation" or "seg" or "sam" or "mobilesam" => (true, ModelRole.Segmentation),
+            "text-det" or "textdet" or "text_det" or "text" or "ocr-det" or "dbnet" => (true, ModelRole.TextDetection),
+            _ => (false, ModelRole.Layout)
+        };
+        return ok;
+    }
+
+    public static string Format(ModelRole role) => role switch
+    {
+        ModelRole.Segmentation => "segmentation",
+        ModelRole.TextDetection => "text-det",
+        _ => "layout"
+    };
+}
+
+public sealed record ModelSlotProfile(
+    ModelRole Role,
+    string ModelName,
+    string ModelPath,
+    bool Enabled,
+    double ConfidenceThreshold,
+    double IouThreshold,
+    int InputWidth,
+    int InputHeight,
+    string? EncoderPath = null);
+
 public sealed class OnnxModelProfile
 {
     public const string BuiltInModelName = "heuristic-fallback";

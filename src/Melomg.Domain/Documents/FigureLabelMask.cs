@@ -14,7 +14,8 @@ public sealed record FigureLabelMask(
     BoundingBox BoundingBox,
     string? LabelText,
     ObfuscationStyle Style,
-    string? ColorHex)
+    string? ColorHex,
+    PolygonRegion? Polygon = null)
 {
     public const string DefaultSolidColorHex = "#1E293B";
 
@@ -45,6 +46,26 @@ public sealed record FigureLabelMask(
         }
 
         return new FigureLabelMask(index, boundingBox, string.IsNullOrWhiteSpace(labelText) ? null : labelText.Trim(), style, normalizedColor);
+    }
+
+    public static Result<FigureLabelMask> Create(
+        int index,
+        PolygonRegion polygon,
+        PdfPageInfo page,
+        string? labelText = null,
+        ObfuscationStyle style = ObfuscationStyle.Solid,
+        string? colorHex = null)
+    {
+        if (index < 1)
+            return IndexErrors.OutOfIndexBounds(index, 1, int.MaxValue);
+
+        var polyCheck = polygon.ValidateWithinPage(page.WidthPts, page.HeightPts);
+        if (!polyCheck.IsSuccess) return polyCheck.Error!;
+
+        var box = polygon.ComputeBoundingBox();
+        var baseRes = Create(index, box, page, labelText, style, colorHex);
+        if (!baseRes.IsSuccess) return baseRes.Error!;
+        return baseRes.Value with { Polygon = polygon };
     }
 
     public static bool TryParseStyle(string? raw, out ObfuscationStyle style)

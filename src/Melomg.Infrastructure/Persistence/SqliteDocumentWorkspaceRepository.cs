@@ -300,6 +300,12 @@ public sealed class SqliteDocumentWorkspaceRepository(
             throwOnDatabaseDeleteFailure: false);
     }
 
+    public Task<IReadOnlyList<DocumentTextBlock>?> LoadCachedTextBlocksAsync(string databasePath, CancellationToken cancellationToken = default) =>
+        SqliteWorkspaceMapper.LoadTextBlocksAsync(databasePath, cancellationToken);
+
+    public Task SaveCachedTextBlocksAsync(string databasePath, IReadOnlyList<DocumentTextBlock> blocks, CancellationToken cancellationToken = default) =>
+        SqliteWorkspaceMapper.SaveTextBlocksAsync(databasePath, blocks, cancellationToken);
+
     private async Task DeregisterDocumentAsync(string documentId, CancellationToken cancellationToken)
     {
         await registry.EnsureInitializedAsync(cancellationToken);

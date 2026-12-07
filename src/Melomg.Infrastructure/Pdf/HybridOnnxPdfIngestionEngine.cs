@@ -97,6 +97,49 @@ public sealed class HybridOnnxPdfIngestionEngine(
         return entry;
     }
 
+    internal async Task<Result<(int TotalPages, IReadOnlyList<ParsedPageScene> Scenes)>> GetOrParsePageScenesAsync(
+        string pdfPath,
+        IReadOnlyList<int>? requestedPages,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(pdfPath))
+            return DocumentErrors.PdfFileNotFound(string.Empty);
+
+        string fullPath = Path.GetFullPath(pdfPath.Trim());
+        var cachedResult = await GetOrBuildCachedDocumentAsync(fullPath, preloadedBytes: null, cancellationToken);
+        if (!cachedResult.IsSuccess)
+            return cachedResult.Error!;
+
+        var cachedDoc = cachedResult.Value;
+        var docIndex = cachedDoc.Index;
+        var sceneMap = cachedDoc.Scenes;
+        int totalPages = docIndex.OrderedPageIds.Count;
+
+        var targetPages = requestedPages is { Count: > 0 }
+            ? requestedPages
+            : Enumerable.Range(1, totalPages).ToList();
+
+        var scenes = new List<ParsedPageScene>(targetPages.Count);
+        foreach (int pageNum in targetPages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (pageNum < 1 || pageNum > totalPages)
+                return DocumentErrors.InvalidPageNumber(pageNum, totalPages);
+
+            if (!sceneMap.TryGetValue(pageNum, out var scene) || scene is null)
+            {
+                var sceneRes = PdfContentStreamParser.ParseSinglePageScene(
+                    cachedDoc.PdfBytes, docIndex, docIndex.OrderedPageIds[pageNum - 1], pageNum, fullPath);
+                if (!sceneRes.IsSuccess) return sceneRes.Error!;
+                scene = sceneRes.Value;
+                sceneMap[pageNum] = scene;
+            }
+            scenes.Add(scene);
+        }
+
+        return (totalPages, scenes);
+    }
+
     public async Task<Result<SourcePdfIdentity>> ComputeSourcePdfIdentityAsync(
         string pdfPath,
         CancellationToken cancellationToken = default)
@@ -126,6 +169,7 @@ public sealed class HybridOnnxPdfIngestionEngine(
         OnnxModelProfile modelProfile,
         double? confidenceOverride = null,
         OnnxRuntimeStatus? precomputedRuntimeStatus = null,
+        Action<string, string, int?, int?, int?>? onProgress = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(pdfPath))
@@ -274,6 +318,9 @@ public sealed class HybridOnnxPdfIngestionEngine(
                 allCandidates.AddRange(PageFigureDetector.DetectFiguresOnPage(
                     onnxEngine, scene, mergedTextSpans, pageBitmap,
                     effectiveConfidence, modelProfile.IouThreshold, neuralLayout, dominantPrefix));
+
+                int pct = scenes.Count > 0 ? Math.Clamp((int)Math.Round(15 + (pageNum / (double)scenes.Count) * 80.0), 15, 95) : 95;
+                onProgress?.Invoke("infer", $"Processed page {pageNum}/{scenes.Count}...", pageNum, scenes.Count, pct);
             }
         }
         finally
@@ -353,7 +400,8 @@ public sealed class HybridOnnxPdfIngestionEngine(
             labels.Add(new DetectedTextLabel(
                 new BoundingBox(Math.Round(bx, 2), Math.Round(by, 2), Math.Round(bw, 2), Math.Round(bh, 2)),
                 text,
-                Math.Round(span.FontSize, 2)));
+                Math.Round(span.FontSize, 2),
+                span.Quad is { } q && !q.IsAxisAligned() ? q.ToPoints() : null));
         }
 
         var ordered = labels

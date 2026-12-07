@@ -14,7 +14,7 @@ internal static class FigureUseCaseHelpers
     {
         var fig = owner.Figure;
         var savedDtos = fig.LabelMasks
-            .Select(m => new FigureMaskDto(m.Index, m.BoundingBox, m.LabelText, FigureLabelMask.FormatStyle(m.Style), m.ColorHex))
+            .Select(m => new FigureMaskDto(m.Index, m.BoundingBox, m.LabelText, FigureLabelMask.FormatStyle(m.Style), m.ColorHex, m.Polygon?.Points))
             .ToList();
 
         var detectedDtos = new List<DetectedLabelDto>();
@@ -61,7 +61,7 @@ internal static class FigureUseCaseHelpers
         }, cancellationToken);
 }
 
-public sealed record FigureMaskDto(int Index, BoundingBox BoundingBoxPts, string? LabelText, string Style, string? ColorHex);
+public sealed record FigureMaskDto(int Index, BoundingBox BoundingBoxPts, string? LabelText, string Style, string? ColorHex, IReadOnlyList<PdfPoint>? Polygon = null);
 
 public sealed record DetectedLabelDto(int Index, string Text, BoundingBox BoundingBoxPts, double FontSize);
 
@@ -85,7 +85,8 @@ public sealed class ListFigureMasksHandler(AddressResolver resolver, IFigureLabe
 
 public sealed record AddFigureMaskCommand(
     string Address, double X, double Y, double Width, double Height,
-    string? LabelText = null, string? Style = null, string? ColorHex = null);
+    string? LabelText = null, string? Style = null, string? ColorHex = null,
+    IReadOnlyList<PdfPoint>? Polygon = null);
 
 public sealed record AddFigureMaskResponse(string FigureId, int PageNumber, FigureMaskDto AddedMask, int TotalMasks);
 
@@ -97,20 +98,29 @@ public sealed class AddFigureMaskHandler(AddressResolver resolver, IDocumentWork
             var page = owner.Document.GetPage(owner.Figure.PageNumber);
             if (page is null) return DocumentErrors.InvalidPageNumber(owner.Figure.PageNumber, owner.Document.PageCount);
 
-            var boxRes = BoundingBox.Create(command.X, command.Y, command.Width, command.Height);
-            if (!boxRes.IsSuccess) return boxRes.Error!;
-
             var style = ObfuscationStyle.Solid;
             if (!string.IsNullOrWhiteSpace(command.Style) && !FigureLabelMask.TryParseStyle(command.Style, out style))
                 return FigureErrors.InvalidObfuscationStyle(command.Style);
 
-            var addRes = owner.Figure.AddLabelMask(boxRes.Value, page, command.LabelText, style, command.ColorHex);
+            Result<FigureLabelMask> addRes;
+            if (command.Polygon is { Count: >= 3 })
+            {
+                var polyRes = PolygonRegion.Create(command.Polygon);
+                if (!polyRes.IsSuccess) return polyRes.Error!;
+                addRes = owner.Figure.AddLabelMask(polyRes.Value, page, command.LabelText, style, command.ColorHex);
+            }
+            else
+            {
+                var boxRes = BoundingBox.Create(command.X, command.Y, command.Width, command.Height);
+                if (!boxRes.IsSuccess) return boxRes.Error!;
+                addRes = owner.Figure.AddLabelMask(boxRes.Value, page, command.LabelText, style, command.ColorHex);
+            }
             if (!addRes.IsSuccess) return addRes.Error!;
 
             var added = addRes.Value;
             return new AddFigureMaskResponse(
                 owner.Figure.Id, owner.Figure.PageNumber,
-                new FigureMaskDto(added.Index, added.BoundingBox, added.LabelText, FigureLabelMask.FormatStyle(added.Style), added.ColorHex),
+                new FigureMaskDto(added.Index, added.BoundingBox, added.LabelText, FigureLabelMask.FormatStyle(added.Style), added.ColorHex, added.Polygon?.Points),
                 owner.Figure.LabelMasks.Count);
         }, cancellationToken);
 }
@@ -151,15 +161,31 @@ public sealed class AutoMaskFigureLabelsHandler(AddressResolver resolver, IDocum
         {
             if (patterns.Count > 0 && !ExtractionOptions.MatchesAnyPattern(label.Text, patterns))
                 continue;
+            if (fig.CaptionBoundingBox is { } capBox && label.BoundingBox.ComputeContainment(capBox) >= 0.50)
+                continue;
             if (fig.LabelMasks.Any(existing => existing.BoundingBox.ComputeIoU(label.BoundingBox) >= 0.60))
                 continue;
 
-            var safeBox = label.BoundingBox.ClampToPage(page.WidthPts, page.HeightPts, 1, 1, 1, 1);
-            var addRes = fig.AddLabelMask(safeBox, page, label.Text, style, normalizedColor);
+            Result<FigureLabelMask> addRes;
+            if (label.Quad is { Count: >= 3 })
+            {
+                var clampedQuad = label.Quad.Select(p => new PdfPoint(
+                    Math.Round(Math.Clamp(p.X, 0, page.WidthPts), 2),
+                    Math.Round(Math.Clamp(p.Y, 0, page.HeightPts), 2))).ToList();
+                var polyRes = PolygonRegion.Create(clampedQuad);
+                addRes = polyRes.IsSuccess
+                    ? fig.AddLabelMask(polyRes.Value, page, label.Text, style, normalizedColor)
+                    : fig.AddLabelMask(label.BoundingBox.ClampToPage(page.WidthPts, page.HeightPts, 1, 1, 1, 1), page, label.Text, style, normalizedColor);
+            }
+            else
+            {
+                var safeBox = label.BoundingBox.ClampToPage(page.WidthPts, page.HeightPts, 1, 1, 1, 1);
+                addRes = fig.AddLabelMask(safeBox, page, label.Text, style, normalizedColor);
+            }
             if (!addRes.IsSuccess) return addRes.Error!;
 
             var m = addRes.Value;
-            addedDtos.Add(new FigureMaskDto(m.Index, m.BoundingBox, m.LabelText, FigureLabelMask.FormatStyle(m.Style), m.ColorHex));
+            addedDtos.Add(new FigureMaskDto(m.Index, m.BoundingBox, m.LabelText, FigureLabelMask.FormatStyle(m.Style), m.ColorHex, m.Polygon?.Points));
         }
 
         if (addedDtos.Count > 0)

@@ -32,15 +32,17 @@ public static class CliServiceRegistration
         // Extraction, Page Rendering, Batch, Check & Deletion
         services.AddScoped<BatchStepExecutor>();
         RegisterCommand<ExtractCliCommand, ExtractCliCommand.Handler>(services);
+        RegisterCommand<TextCliCommand, TextCliCommand.Handler>(services);
         RegisterCommand<RenderCliCommand, RenderCliCommand.Handler>(services);
         RegisterCommand<BatchCliCommand, BatchCliCommand.Handler>(services);
         RegisterCommand<RmCliCommand, RmCliCommand.Handler>(services);
         RegisterCommand<CheckCliCommand, CheckCliCommand.Handler>(services);
 
-        // ONNX Model, Runtime & Cache Management
+        // ONNX Model, Runtime, Cache & Config Control Panel
         RegisterCommand<ModelCliCommand, ModelCliCommand.Handler>(services);
         RegisterCommand<RuntimeCliCommand, RuntimeCliCommand.Handler>(services);
         RegisterCommand<CacheCliCommand, CacheCliCommand.Handler>(services);
+        RegisterCommand<ConfigCliCommand, ConfigCliCommand.Handler>(services);
 
         return services;
     }

@@ -113,7 +113,7 @@ internal static class PdfContentStreamParser
         string streamText = Encoding.Latin1.GetString(contentBytes);
         var tokens = TokenizePdfContentStream(streamText);
 
-        var graphicsStateStack = new Stack<(double[] Ctm, string? ActiveFontName, double FontSize, double TextLeading)>();
+        var graphicsStateStack = new Stack<(double[] Ctm, string? ActiveFontName, double FontSize, double TextLeading, double CharSpacing, double WordSpacing, double HorizScale)>();
         double[] ctm = [.. initialCtm];
 
         var currentSegments = new List<(double X1, double Y1, double X2, double Y2)>();
@@ -125,6 +125,9 @@ internal static class PdfContentStreamParser
         bool inText = false;
         double fontSize = 11.0;
         double textLeading = 13.0;
+        double charSpacing = 0.0;
+        double wordSpacing = 0.0;
+        double horizScale = 1.0;
         string? activeFontName = null;
         double[] textLineMatrix = [1, 0, 0, 1, 0, 0];
         double[] textMatrix = [1, 0, 0, 1, 0, 0];
@@ -217,7 +220,7 @@ internal static class PdfContentStreamParser
                 switch (tok)
                 {
                     case "q":
-                        graphicsStateStack.Push(([.. ctm], activeFontName, fontSize, textLeading));
+                        graphicsStateStack.Push(([.. ctm], activeFontName, fontSize, textLeading, charSpacing, wordSpacing, horizScale));
                         break;
                     case "Q":
                         if (graphicsStateStack.Count > 0)
@@ -227,6 +230,9 @@ internal static class PdfContentStreamParser
                             activeFontName = saved.ActiveFontName;
                             fontSize = saved.FontSize;
                             textLeading = saved.TextLeading;
+                            charSpacing = saved.CharSpacing;
+                            wordSpacing = saved.WordSpacing;
+                            horizScale = saved.HorizScale;
                         }
                         break;
                     case "cm" when operands.Count >= 6:
@@ -363,6 +369,18 @@ internal static class PdfContentStreamParser
                         if (TryParseDouble(operands[^1], out double tlVal))
                             textLeading = tlVal;
                         break;
+                    case "Tc" when operands.Count >= 1:
+                        if (TryParseDouble(operands[^1], out double tcVal))
+                            charSpacing = tcVal;
+                        break;
+                    case "Tw" when operands.Count >= 1:
+                        if (TryParseDouble(operands[^1], out double twVal))
+                            wordSpacing = twVal;
+                        break;
+                    case "Tz" when operands.Count >= 1:
+                        if (TryParseDouble(operands[^1], out double tzVal) && tzVal > 0)
+                            horizScale = tzVal / 100.0;
+                        break;
                     case "Tf" when operands.Count >= 2:
                         activeFontName = operands[^2];
                         if (TryParseDouble(operands[^1], out double fs) && fs > 0)
@@ -395,18 +413,26 @@ internal static class PdfContentStreamParser
                         }
                         break;
                     case "Tj" or "'" or "\"" or "TJ" when inText && operands.Count >= 1:
+                        if (tok == "\"" && operands.Count >= 3)
+                        {
+                            if (TryParseDouble(operands[^3], out double awVal)) wordSpacing = awVal;
+                            if (TryParseDouble(operands[^2], out double acVal)) charSpacing = acVal;
+                        }
                         if (tok is "'" or "\"")
                         {
                             textLineMatrix = MultiplyMatrix([1, 0, 0, 1, 0, -textLeading], textLineMatrix);
                             textMatrix = [.. textLineMatrix];
                         }
+                        ParsedFontInfo? fontInfo = null;
+                        resources.Fonts?.TryGetValue(activeFontName ?? string.Empty, out fontInfo);
                         resources.ToUnicodeFonts.TryGetValue(activeFontName ?? string.Empty, out var cmap);
-                        string txt = tok == "TJ"
-                            ? PdfToUnicodeDecoder.DecodeTjArrayOperand(operands[^1], cmap)
-                            : PdfToUnicodeDecoder.DecodeTextOperand(operands[^1], cmap);
+                        cmap ??= fontInfo?.ToUnicode;
+                        var (txt, adv) = tok == "TJ"
+                            ? PdfToUnicodeDecoder.DecodeTjArrayWithAdvance(operands[^1], fontInfo, cmap, fontSize, charSpacing, wordSpacing, horizScale)
+                            : PdfToUnicodeDecoder.DecodeTextOperandWithAdvance(operands[^1], fontInfo, cmap, fontSize, charSpacing, wordSpacing, horizScale);
                         if (txt.Length > 0)
                         {
-                            double adv = txt.Length * fontSize * 0.50;
+                            if (adv <= 0) adv = txt.Length * fontSize * 0.50 * horizScale;
                             if (!string.IsNullOrWhiteSpace(txt))
                             {
                                 (double TopX, double TopY) TransformTextPointToTopLeft(double tx, double ty)
@@ -429,6 +455,11 @@ internal static class PdfContentStreamParser
                                 var basePt = TransformTextPointToTopLeft(0, 0);
                                 var ascPt = TransformTextPointToTopLeft(0, fontSize);
                                 double effFont = Math.Max(4.0, double.Hypot(ascPt.TopX - basePt.TopX, ascPt.TopY - basePt.TopY));
+                                var quad = new PdfQuad(
+                                    new PdfPoint(Math.Round(Math.Max(0, c1.TopX), 2), Math.Round(Math.Max(0, c1.TopY), 2)),
+                                    new PdfPoint(Math.Round(Math.Max(0, c2.TopX), 2), Math.Round(Math.Max(0, c2.TopY), 2)),
+                                    new PdfPoint(Math.Round(Math.Max(0, c3.TopX), 2), Math.Round(Math.Max(0, c3.TopY), 2)),
+                                    new PdfPoint(Math.Round(Math.Max(0, c4.TopX), 2), Math.Round(Math.Max(0, c4.TopY), 2)));
 
                                 textSpans.Add(new ParsedTextSpan(
                                     left,
@@ -436,7 +467,11 @@ internal static class PdfContentStreamParser
                                     right - left,
                                     effFont,
                                     txt,
-                                    bottom - top));
+                                    bottom - top,
+                                    quad,
+                                    fontInfo?.BaseFont ?? activeFontName,
+                                    fontInfo?.IsBold ?? false,
+                                    fontInfo?.IsItalic ?? false));
                             }
 
                             textMatrix[4] += textMatrix[0] * adv;

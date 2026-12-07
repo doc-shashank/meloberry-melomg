@@ -97,10 +97,10 @@ public sealed class IngestPdfHandler(
             return await IngestAsProjectAsync(fullTarget, command, cancellationToken);
 
         // 4. Standard ingest: reference source PDF in-place without copying
-        command.OnProgress?.Invoke("parse", $"Analyzing '{Path.GetFileName(fullTarget)}'...", null, null, 15);
+        command.OnProgress?.Invoke("parse", $"Analyzing '{Path.GetFileName(fullTarget)}'...", null, null, 5);
         var analysisResult = await ModelResolutionHelper.PrepareAndAnalyzePdfAsync(
             fullTarget, command.ModelPath, command.ConfidenceThreshold, command.Offline,
-            runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
+            runtimeManager, modelSettings, modelInspector, pdfEngine, command.OnProgress, cancellationToken);
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
         command.OnProgress?.Invoke("infer", $"Detected {analysisResult.Value.Candidates.Count} figure(s).", analysisResult.Value.Pages.Count, analysisResult.Value.Pages.Count, 100);
 
@@ -215,10 +215,12 @@ public sealed class IngestPdfHandler(
             return DocumentErrors.ProjectPdfAlreadyExists(expectedDestPdf);
         }
 
+        command.OnProgress?.Invoke("parse", $"Analyzing '{Path.GetFileName(fullPdfPath)}'...", null, null, 5);
         var analysisResult = await ModelResolutionHelper.PrepareAndAnalyzePdfAsync(
             fullPdfPath, command.ModelPath, command.ConfidenceThreshold, command.Offline,
-            runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
+            runtimeManager, modelSettings, modelInspector, pdfEngine, command.OnProgress, cancellationToken);
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
+        command.OnProgress?.Invoke("infer", $"Detected {analysisResult.Value.Candidates.Count} figure(s).", analysisResult.Value.Pages.Count, analysisResult.Value.Pages.Count, 100);
 
         bool projectDirExisted = workingDirectoryProvider.DirectoryExists(projectDir);
         var moveResult = await pdfEngine.MovePdfToProjectDirectoryAsync(fullPdfPath, projectDir, cancellationToken);
@@ -299,10 +301,12 @@ public sealed class IngestPdfHandler(
         DocumentLookupContext lookup, IngestPdfCommand command, CancellationToken cancellationToken)
     {
         var doc = lookup.Document;
+        command.OnProgress?.Invoke("parse", $"Refreshing '{Path.GetFileName(doc.StoredPdfPath)}'...", null, null, 5);
         var analysisResult = await ModelResolutionHelper.PrepareAndAnalyzePdfAsync(
             doc.StoredPdfPath, command.ModelPath, command.ConfidenceThreshold, command.Offline,
-            runtimeManager, modelSettings, modelInspector, pdfEngine, cancellationToken);
+            runtimeManager, modelSettings, modelInspector, pdfEngine, command.OnProgress, cancellationToken);
         if (!analysisResult.IsSuccess) return analysisResult.Error!;
+        command.OnProgress?.Invoke("infer", $"Refreshed {analysisResult.Value.Candidates.Count} figure(s).", analysisResult.Value.Pages.Count, analysisResult.Value.Pages.Count, 100);
 
         var analysis = analysisResult.Value;
         var snapRes = doc.RefreshDocumentSnapshot(

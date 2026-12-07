@@ -8,6 +8,15 @@ public static class MelomgVersion
     [
         "extract.naturalQuery",
         "extract.dedupPdf",
+        "extract.metadataOnlyMasks",
+        "extract.normalizedCoords",
+        "mask.polygons",
+        "boundary.pixelRefine",
+        "boundary.contour",
+        "onnx.modelSlots",
+        "extract.text",
+        "config.defaults",
+        "ui.controlPanel",
         "prime.agentsMd"
     ];
 

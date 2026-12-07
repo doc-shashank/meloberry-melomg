@@ -80,4 +80,71 @@ internal static class RgbCanvasPrimitives
             if (e2 <= dx) { err += dx; y0 += sy; }
         }
     }
+
+    /// <summary>
+    /// Even-odd scanline polygon rasterizer returning a row-major boolean mask of size <paramref name="maskW"/> * <paramref name="maskH"/>
+    /// covering the integer pixel region starting at (<paramref name="offsetX"/>, <paramref name="offsetY"/>).
+    /// </summary>
+    public static bool[] RasterizePolygonMask(
+        IReadOnlyList<(double X, double Y)> vertices,
+        int offsetX,
+        int offsetY,
+        int maskW,
+        int maskH)
+    {
+        var mask = new bool[Math.Max(1, maskW * maskH)];
+        int n = vertices.Count;
+        if (n < 3 || maskW <= 0 || maskH <= 0)
+            return mask;
+
+        var intersections = new List<double>(n);
+        for (int row = 0; row < maskH; row++)
+        {
+            double scanY = offsetY + row + 0.5;
+            intersections.Clear();
+
+            for (int i = 0; i < n; i++)
+            {
+                var p1 = vertices[i];
+                var p2 = vertices[(i + 1) % n];
+                if ((p1.Y <= scanY && p2.Y > scanY) || (p2.Y <= scanY && p1.Y > scanY))
+                {
+                    double ix = p1.X + ((scanY - p1.Y) / (p2.Y - p1.Y)) * (p2.X - p1.X);
+                    intersections.Add(ix);
+                }
+            }
+
+            if (intersections.Count < 2)
+                continue;
+
+            intersections.Sort();
+            int rowBase = row * maskW;
+            for (int k = 0; k + 1 < intersections.Count; k += 2)
+            {
+                int xStart = Math.Clamp((int)Math.Floor(intersections[k] - offsetX), 0, maskW - 1);
+                int xEnd = Math.Clamp((int)Math.Ceiling(intersections[k + 1] - offsetX) - 1, -1, maskW - 1);
+                for (int col = xStart; col <= xEnd; col++)
+                    mask[rowBase + col] = true;
+            }
+        }
+
+        return mask;
+    }
+
+    public static void DrawPolygonOutline(
+        byte[] rgb,
+        int imgW,
+        int imgH,
+        IReadOnlyList<(double X, double Y)> vertices,
+        (byte R, byte G, byte B) color,
+        int thickness)
+    {
+        if (vertices.Count < 2) return;
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            var a = vertices[i];
+            var b = vertices[(i + 1) % vertices.Count];
+            DrawLine(rgb, imgW, imgH, (int)Math.Round(a.X), (int)Math.Round(a.Y), (int)Math.Round(b.X), (int)Math.Round(b.Y), color, thickness);
+        }
+    }
 }

@@ -6,6 +6,8 @@ using Melomg.Domain.Errors;
 
 namespace Melomg.Domain.Extraction;
 
+public enum MaskOutputMode { Apply, MetadataOnly }
+
 public sealed record ExtractionOptions(
     string Format,
     int Dpi,
@@ -19,7 +21,10 @@ public sealed record ExtractionOptions(
     int Quality = ExtractionOptions.DefaultQuality,
     bool IncludeMetadata = false,
     string NamingMode = ExtractionOptions.DefaultNamingMode,
-    bool EmitManifest = false)
+    bool EmitManifest = false,
+    MaskOutputMode MaskMode = MaskOutputMode.Apply,
+    bool TightBounds = false,
+    bool ExtractContour = false)
 {
     public const int DefaultDpi = 150;
     public const int DefaultPaddingPx = 8;
@@ -40,7 +45,10 @@ public sealed record ExtractionOptions(
         string? quality = null,
         bool includeMetadata = false,
         string? namingMode = null,
-        bool emitManifest = false)
+        bool emitManifest = false,
+        bool detectLabelsOnly = false,
+        bool tightBounds = false,
+        bool extractContour = false)
     {
         var baseRes = ValidateFormatQualityAndDpi(format, dpi, quality);
         if (!baseRes.IsSuccess) return baseRes.Error!;
@@ -61,10 +69,11 @@ public sealed record ExtractionOptions(
         if (resolvedNaming is not ("number" or "id"))
             return FigureErrors.InvalidNamingMode(namingMode ?? string.Empty);
 
+        var maskMode = detectLabelsOnly ? MaskOutputMode.MetadataOnly : MaskOutputMode.Apply;
         return new ExtractionOptions(
-            normalizedFormat, effectiveDpi, paddingPx, includeCaption, obfuscateAllLabels,
+            normalizedFormat, effectiveDpi, paddingPx, includeCaption, obfuscateAllLabels || detectLabelsOnly,
             ParsePatterns(obfuscateLabelPatterns), ignoreSavedMasks, parsedStyle, resolvedColor, resolvedQuality,
-            includeMetadata, resolvedNaming, emitManifest);
+            includeMetadata, resolvedNaming, emitManifest, maskMode, tightBounds, extractContour);
     }
 
     internal static Result<(string Format, int Dpi, int Quality)> ValidateFormatQualityAndDpi(string? format, int? dpi, string? quality)

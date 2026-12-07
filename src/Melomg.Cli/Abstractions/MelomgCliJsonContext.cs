@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Melomg.Application.Abstractions;
+using Melomg.Application.UseCases.Config;
 using Melomg.Application.UseCases.Diagnostics;
 using Melomg.Application.UseCases.Documents;
 using Melomg.Application.UseCases.Extraction;
@@ -49,6 +50,8 @@ internal sealed record BatchOpResultItem(int Index, string Op, string? Id, bool 
 
 internal sealed record BatchResponse(int ExecutedCount, IReadOnlyList<BatchOpResultItem> Results);
 
+internal sealed record ControlPanelLaunchPayload(string Url, bool Running);
+
 internal sealed record PatchJsonInput(
     string? Title = null,
     double[]? Bbox = null,
@@ -86,12 +89,15 @@ internal sealed record AddFigureJsonInput(
 [JsonSerializable(typeof(CliJsonEnvelope<GetTargetResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<DeleteTargetResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<ExtractFiguresResponse>))]
+[JsonSerializable(typeof(CliJsonEnvelope<ExtractTextResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<RenderPagesResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<ModelInfoResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<OnnxRuntimeStatus>))]
 [JsonSerializable(typeof(CliJsonEnvelope<OnnxRuntimeUninstallResult>))]
 [JsonSerializable(typeof(CliJsonEnvelope<CacheStatusDto>))]
 [JsonSerializable(typeof(CliJsonEnvelope<CacheClearResultDto>))]
+[JsonSerializable(typeof(CliJsonEnvelope<MelomgDefaultsDto>))]
+[JsonSerializable(typeof(CliJsonEnvelope<ControlPanelLaunchPayload>))]
 [JsonSerializable(typeof(CliJsonEnvelope<LintReportResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<AddManualFigureResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<PatchTargetResponse>))]

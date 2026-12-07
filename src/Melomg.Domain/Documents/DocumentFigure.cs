@@ -168,6 +168,16 @@ public sealed class DocumentFigure : IIndexedEntity
         return maskRes.Value;
     }
 
+    public Result<FigureLabelMask> AddLabelMask(
+        PolygonRegion polygon, PdfPageInfo page, string? labelText = null,
+        ObfuscationStyle style = ObfuscationStyle.Solid, string? colorHex = null)
+    {
+        var maskRes = FigureLabelMask.Create(_labelMasks.Count + 1, polygon, page, labelText, style, colorHex);
+        if (!maskRes.IsSuccess) return maskRes.Error!;
+        _labelMasks.Add(maskRes.Value);
+        return maskRes.Value;
+    }
+
     public Result RemoveLabelMask(int oneBasedIndex)
     {
         if (oneBasedIndex < 1 || oneBasedIndex > _labelMasks.Count)

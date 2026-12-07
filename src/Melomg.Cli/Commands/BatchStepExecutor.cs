@@ -14,6 +14,7 @@ public sealed class BatchStepExecutor(
     IngestPdfHandler ingestHandler,
     GetTargetHandler getHandler,
     ExtractFiguresHandler extractHandler,
+    ExtractTextHandler textHandler,
     PatchTargetHandler patchHandler,
     AddManualFigureHandler addHandler,
     ListFigureMasksHandler listMasksHandler,
@@ -38,8 +39,11 @@ public sealed class BatchStepExecutor(
             ["op", "addr", "view", "page", "category", "minConf"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteGetAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["extract"] = new(
-            ["op", "addr", "selectors", "out", "format", "dpi", "padding", "quality", "naming", "includeCaption", "maskAll", "maskMatch", "maskStyle", "maskColor", "noMasks", "meta", "keepOverlay", "retainDb", "offline", "manifest", "quiet", "verbose"],
+            ["op", "addr", "selectors", "out", "format", "dpi", "padding", "quality", "naming", "includeCaption", "maskAll", "maskMatch", "maskStyle", "maskColor", "noMasks", "detectLabels", "tightBounds", "contour", "meta", "keepOverlay", "retainDb", "offline", "manifest", "quiet", "verbose"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteExtractAsync(elem, stepPath, stepIds, prevId, ctx)),
+        ["text"] = new(
+            ["op", "addr", "pages", "format", "includeCaptions", "includeHeaders", "noDehyphenate", "refresh", "out"],
+            (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteTextAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["patch"] = new(
             ["op", "addr", "set"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecutePatchAsync(elem, stepPath, stepIds, prevId, ctx)),
@@ -47,7 +51,7 @@ public sealed class BatchStepExecutor(
             ["op", "addr", "page", "bbox", "category", "caption", "label", "num", "index"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteAddAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["mask"] = new(
-            ["op", "addr", "action", "bbox", "label", "match", "style", "color", "index"],
+            ["op", "addr", "action", "bbox", "polygon", "label", "match", "style", "color", "index"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteMaskAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["render"] = new(
             ["op", "addr", "page", "all", "out", "format", "dpi", "quality", "overlay"],
@@ -209,6 +213,12 @@ public sealed class BatchStepExecutor(
         if (!maskColorRes.IsSuccess) return maskColorRes.Error!;
         var noMasksRes = BatchJsonReader.ReadOptionalBool(elem, "noMasks", stepPath);
         if (!noMasksRes.IsSuccess) return noMasksRes.Error!;
+        var detectLabelsRes = BatchJsonReader.ReadOptionalBool(elem, "detectLabels", stepPath);
+        if (!detectLabelsRes.IsSuccess) return detectLabelsRes.Error!;
+        var tightBoundsRes = BatchJsonReader.ReadOptionalBool(elem, "tightBounds", stepPath);
+        if (!tightBoundsRes.IsSuccess) return tightBoundsRes.Error!;
+        var contourRes = BatchJsonReader.ReadOptionalBool(elem, "contour", stepPath);
+        if (!contourRes.IsSuccess) return contourRes.Error!;
         var metaRes = BatchJsonReader.ReadOptionalBool(elem, "meta", stepPath);
         if (!metaRes.IsSuccess) return metaRes.Error!;
         var keepOverlayRes = BatchJsonReader.ReadOptionalBool(elem, "keepOverlay", stepPath);
@@ -231,9 +241,36 @@ public sealed class BatchStepExecutor(
             maskStyleRes.Value, maskColorRes.Value, qualityRes.Value,
             namingRes.Value ?? ExtractionOptions.DefaultNamingMode, metaRes.Value, keepOverlayRes.Value,
             retainDbRes.Value, offlineRes.Value, context.GlobalOptions.ModelPath,
-            EmitManifest: manifestRes.Value, Quiet: quietRes.Value, Verbose: verboseRes.Value), context.CancellationToken);
+            EmitManifest: manifestRes.Value, Quiet: quietRes.Value, Verbose: verboseRes.Value, DetectLabelsOnly: detectLabelsRes.Value, TightBounds: tightBoundsRes.Value, ExtractContour: contourRes.Value), context.CancellationToken);
 
         return res.IsSuccess ? Result<string?>.Success(res.Value.DocumentId) : res.Error!;
+    }
+
+    private async Task<Result<string?>> ExecuteTextAsync(
+        JsonElement elem, string stepPath, IReadOnlyList<string?> stepIds, string? prevId, CliInvocationContext context)
+    {
+        var addrRes = BatchJsonReader.ResolveInterpolatedString(elem, "addr", stepPath, stepIds, prevId);
+        if (!addrRes.IsSuccess) return addrRes.Error!;
+        var pagesRes = BatchJsonReader.ReadOptionalString(elem, "pages", stepPath);
+        if (!pagesRes.IsSuccess) return pagesRes.Error!;
+        var formatRes = BatchJsonReader.ReadOptionalString(elem, "format", stepPath);
+        if (!formatRes.IsSuccess) return formatRes.Error!;
+        var incCapRes = BatchJsonReader.ReadOptionalBool(elem, "includeCaptions", stepPath);
+        if (!incCapRes.IsSuccess) return incCapRes.Error!;
+        var incHdrRes = BatchJsonReader.ReadOptionalBool(elem, "includeHeaders", stepPath);
+        if (!incHdrRes.IsSuccess) return incHdrRes.Error!;
+        var noDehypRes = BatchJsonReader.ReadOptionalBool(elem, "noDehyphenate", stepPath);
+        if (!noDehypRes.IsSuccess) return noDehypRes.Error!;
+        var refreshRes = BatchJsonReader.ReadOptionalBool(elem, "refresh", stepPath);
+        if (!refreshRes.IsSuccess) return refreshRes.Error!;
+        var outRes = BatchJsonReader.ReadOptionalString(elem, "out", stepPath);
+        if (!outRes.IsSuccess) return outRes.Error!;
+
+        var res = await textHandler.HandleAsync(new ExtractTextCommand(
+            addrRes.Value!, pagesRes.Value, formatRes.Value ?? "json", incCapRes.Value,
+            !incHdrRes.Value, !noDehypRes.Value, NormalizeLigatures: true, refreshRes.Value,
+            outRes.Value ?? context.GlobalOptions.OutputDirectory), context.CancellationToken);
+        return res.IsSuccess ? Result<string?>.Success(res.Value.DocumentId ?? res.Value.SourcePdfPath) : res.Error!;
     }
 
     private async Task<Result<string?>> ExecutePatchAsync(
@@ -334,14 +371,26 @@ public sealed class BatchStepExecutor(
                 return lsRes.IsSuccess ? Result<string?>.Success(lsRes.Value.FigureId) : lsRes.Error!;
             case "add":
             {
-                if (!elem.TryGetProperty("bbox", out var maskBboxEl) || !BatchJsonReader.TryParseBboxArray(maskBboxEl, out var maskBbox) || maskBbox is null)
-                    return new Error("Json.ParseError", "mask add requires 'bbox': [x, y, w, h].", ErrorType.Validation, Path: $"{stepPath}.bbox");
                 var labelRes = BatchJsonReader.ReadOptionalString(elem, "label", stepPath);
                 if (!labelRes.IsSuccess) return labelRes.Error!;
                 var styleRes = BatchJsonReader.ReadOptionalString(elem, "style", stepPath);
                 if (!styleRes.IsSuccess) return styleRes.Error!;
                 var colorRes = BatchJsonReader.ReadOptionalString(elem, "color", stepPath);
                 if (!colorRes.IsSuccess) return colorRes.Error!;
+
+                if (elem.TryGetProperty("polygon", out var polyEl) && polyEl.ValueKind != JsonValueKind.Null)
+                {
+                    var polyRes = PolygonRegion.TryParse(polyEl.GetRawText());
+                    if (!polyRes.IsSuccess)
+                        return new Error("Json.ParseError", polyRes.Error!.Description, ErrorType.Validation, Path: $"{stepPath}.polygon");
+                    var pbb = polyRes.Value.ComputeBoundingBox();
+                    var addPolyRes = await addMaskHandler.HandleAsync(
+                        new AddFigureMaskCommand(addrRes.Value!, pbb.X, pbb.Y, pbb.Width, pbb.Height, labelRes.Value, styleRes.Value, colorRes.Value, polyRes.Value.Points), ct);
+                    return addPolyRes.IsSuccess ? Result<string?>.Success(addPolyRes.Value.FigureId) : addPolyRes.Error!;
+                }
+
+                if (!elem.TryGetProperty("bbox", out var maskBboxEl) || !BatchJsonReader.TryParseBboxArray(maskBboxEl, out var maskBbox) || maskBbox is null)
+                    return new Error("Json.ParseError", "mask add requires 'bbox': [x, y, w, h] or 'polygon': [[x,y],...].", ErrorType.Validation, Path: $"{stepPath}.bbox");
 
                 var addMaskRes = await addMaskHandler.HandleAsync(
                     new AddFigureMaskCommand(addrRes.Value!, maskBbox.X, maskBbox.Y, maskBbox.Width, maskBbox.Height, labelRes.Value, styleRes.Value, colorRes.Value), ct);

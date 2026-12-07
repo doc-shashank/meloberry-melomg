@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Melomg.Application.Abstractions;
+using Melomg.Application.UseCases.Config;
 using Melomg.Domain.Models;
 using Melomg.Infrastructure.Onnx;
 using Melomg.Infrastructure.Serialization;
@@ -7,7 +8,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Melomg.Infrastructure.Persistence;
 
-public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, OnnxProtobufEngine onnxEngine) : IModelSettingsRepository
+public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, OnnxProtobufEngine onnxEngine)
+    : IModelSettingsRepository, IDefaultSettingsRepository
 {
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private volatile bool _initialized;
@@ -46,6 +48,23 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
                     SourceFileSizeBytes INTEGER NULL, SourceLastWriteTimeUtc TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS FigureEntityIndex (FigureId TEXT PRIMARY KEY, DocumentId TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ModelSlots (
+                    Role TEXT PRIMARY KEY,
+                    ModelName TEXT NOT NULL,
+                    ModelPath TEXT NOT NULL,
+                    EncoderPath TEXT NULL,
+                    Enabled INTEGER NOT NULL DEFAULT 1,
+                    ConfidenceThreshold REAL NOT NULL DEFAULT 0.35,
+                    IouThreshold REAL NOT NULL DEFAULT 0.45,
+                    InputWidth INTEGER NOT NULL DEFAULT 640,
+                    InputHeight INTEGER NOT NULL DEFAULT 640,
+                    UpdatedAtUtc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS DefaultSettings (
+                    Id INTEGER PRIMARY KEY CHECK (Id = 1),
+                    SettingsJson TEXT NOT NULL,
+                    UpdatedAtUtc TEXT NOT NULL
+                );
                 """;
             await cmd.ExecuteNonQueryAsync(cancellationToken);
 
@@ -192,6 +211,163 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
     {
         var defaults = await onnxEngine.GetBuiltInDefaultProfileAsync(cancellationToken);
         await SaveModelProfileAsync(defaults, cancellationToken);
+        return defaults;
+    }
+
+    public async Task<IReadOnlyList<ModelSlotProfile>> GetModelSlotsAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        var slots = new List<ModelSlotProfile>();
+        await using var conn = OpenSettingsConnection();
+        await conn.OpenAsync(cancellationToken);
+        await ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            """
+            SELECT Role, ModelName, ModelPath, EncoderPath, Enabled, ConfidenceThreshold, IouThreshold, InputWidth, InputHeight
+            FROM ModelSlots ORDER BY Role ASC;
+            """;
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (!ModelRoleHelper.TryParse(reader.GetString(0), out var role))
+                continue;
+            slots.Add(new ModelSlotProfile(
+                role,
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt32(4) != 0,
+                reader.GetDouble(5),
+                reader.GetDouble(6),
+                reader.GetInt32(7),
+                reader.GetInt32(8),
+                reader.IsDBNull(3) ? null : reader.GetString(3)));
+        }
+        return slots;
+    }
+
+    public async Task<ModelSlotProfile?> GetModelSlotAsync(ModelRole role, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var conn = OpenSettingsConnection();
+        await conn.OpenAsync(cancellationToken);
+        await ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            """
+            SELECT Role, ModelName, ModelPath, EncoderPath, Enabled, ConfidenceThreshold, IouThreshold, InputWidth, InputHeight
+            FROM ModelSlots WHERE Role = $role LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$role", ModelRoleHelper.Format(role));
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+        return new ModelSlotProfile(
+            role,
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetInt32(4) != 0,
+            reader.GetDouble(5),
+            reader.GetDouble(6),
+            reader.GetInt32(7),
+            reader.GetInt32(8),
+            reader.IsDBNull(3) ? null : reader.GetString(3));
+    }
+
+    public async Task SaveModelSlotAsync(ModelSlotProfile slot, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var conn = OpenSettingsConnection();
+        await conn.OpenAsync(cancellationToken);
+        await ConfigurePragmasAsync(conn, cancellationToken, enableWal: true);
+        const string sql =
+            """
+            INSERT INTO ModelSlots (
+                Role, ModelName, ModelPath, EncoderPath, Enabled, ConfidenceThreshold, IouThreshold, InputWidth, InputHeight, UpdatedAtUtc
+            ) VALUES ($role, $name, $path, $enc, $enabled, $conf, $iou, $w, $h, $ts)
+            ON CONFLICT(Role) DO UPDATE SET
+                ModelName = excluded.ModelName, ModelPath = excluded.ModelPath, EncoderPath = excluded.EncoderPath,
+                Enabled = excluded.Enabled, ConfidenceThreshold = excluded.ConfidenceThreshold,
+                IouThreshold = excluded.IouThreshold, InputWidth = excluded.InputWidth,
+                InputHeight = excluded.InputHeight, UpdatedAtUtc = excluded.UpdatedAtUtc;
+            """;
+        await ExecuteNonQueryAsync(conn, null, sql, cancellationToken,
+            ("$role", ModelRoleHelper.Format(slot.Role)),
+            ("$name", slot.ModelName),
+            ("$path", slot.ModelPath),
+            ("$enc", slot.EncoderPath),
+            ("$enabled", slot.Enabled ? 1 : 0),
+            ("$conf", slot.ConfidenceThreshold),
+            ("$iou", slot.IouThreshold),
+            ("$w", slot.InputWidth),
+            ("$h", slot.InputHeight),
+            ("$ts", TimeProvider.System.GetUtcNow().ToString("O")));
+    }
+
+    public async Task DeleteModelSlotAsync(ModelRole role, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var conn = OpenSettingsConnection();
+        await conn.OpenAsync(cancellationToken);
+        await ConfigurePragmasAsync(conn, cancellationToken, enableWal: true);
+        await ExecuteNonQueryAsync(conn, null, "DELETE FROM ModelSlots WHERE Role = $role;", cancellationToken,
+            ("$role", ModelRoleHelper.Format(role)));
+    }
+
+    public async Task<MelomgDefaultsProfile> GetDefaultsAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var conn = OpenSettingsConnection();
+        await conn.OpenAsync(cancellationToken);
+        await ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT SettingsJson FROM DefaultSettings WHERE Id = 1 LIMIT 1;";
+        var raw = await cmd.ExecuteScalarAsync(cancellationToken) as string;
+        if (string.IsNullOrWhiteSpace(raw))
+            return MelomgDefaultsProfile.CreateDefault();
+
+        try
+        {
+            var dto = JsonSerializer.Deserialize(raw, ModelSettingsJsonContext.Default.MelomgDefaultsDto);
+            if (dto is null)
+                return MelomgDefaultsProfile.CreateDefault();
+
+            return MelomgDefaultsProfile.Rehydrate(
+                dto.Format, dto.Dpi, dto.Quality, dto.PaddingPx, dto.NamingMode,
+                dto.IncludeCaption, dto.IncludeMetadata, dto.EmitManifest, dto.TightBounds, dto.ExtractContour,
+                dto.MaskStyle, dto.MaskColorHex, dto.MaskMode, dto.PreferPolygonMasks,
+                dto.DefaultProvider, dto.AutoInstallRuntime, dto.OfflineByDefault,
+                dto.TextFormat, dto.ExcludeHeadersFooters, dto.DeHyphenate, dto.NormalizeLigatures);
+        }
+        catch
+        {
+            return MelomgDefaultsProfile.CreateDefault();
+        }
+    }
+
+    public async Task SaveDefaultsAsync(MelomgDefaultsProfile profile, CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var conn = OpenSettingsConnection();
+        await conn.OpenAsync(cancellationToken);
+        await ConfigurePragmasAsync(conn, cancellationToken, enableWal: true);
+        var dto = MelomgDefaultsDto.FromDomain(profile);
+        string json = JsonSerializer.Serialize(dto, ModelSettingsJsonContext.Default.MelomgDefaultsDto);
+        const string sql =
+            """
+            INSERT INTO DefaultSettings (Id, SettingsJson, UpdatedAtUtc)
+            VALUES (1, $json, $ts)
+            ON CONFLICT(Id) DO UPDATE SET SettingsJson = excluded.SettingsJson, UpdatedAtUtc = excluded.UpdatedAtUtc;
+            """;
+        await ExecuteNonQueryAsync(conn, null, sql, cancellationToken,
+            ("$json", json),
+            ("$ts", TimeProvider.System.GetUtcNow().ToString("O")));
+    }
+
+    public async Task<MelomgDefaultsProfile> ResetDefaultsAsync(CancellationToken cancellationToken = default)
+    {
+        var defaults = MelomgDefaultsProfile.CreateDefault();
+        await SaveDefaultsAsync(defaults, cancellationToken);
         return defaults;
     }
 }
