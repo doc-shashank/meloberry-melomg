@@ -322,7 +322,7 @@ public sealed class CleanCliDependencyRuleTests
 
         string expected = MelomgVersion.Resolve(domainAsm);
         Assert.False(string.IsNullOrWhiteSpace(expected));
-        Assert.Equal("2.4.1", expected);
+        Assert.Matches(@"^\d+\.\d+\.\d+", expected);
         Assert.Equal(expected, MelomgVersion.Resolve(appAsm));
         Assert.Equal(expected, MelomgVersion.Resolve(infraAsm));
         Assert.Equal(expected, MelomgVersion.Resolve(cliAsm));

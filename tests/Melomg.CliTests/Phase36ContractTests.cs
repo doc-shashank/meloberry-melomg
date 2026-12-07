@@ -24,7 +24,9 @@ public sealed class Phase36ContractTests
             using var doc = JsonDocument.Parse(console.StandardOutput.Trim());
             Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
             var data = doc.RootElement.GetProperty("data");
-            Assert.Equal("2.4.1", data.GetProperty("version").GetString());
+            var version = data.GetProperty("version").GetString();
+            Assert.Matches(@"^\d+\.\d+\.\d+", version ?? string.Empty);
+            Assert.Equal(Melomg.Domain.Common.MelomgVersion.Current, version);
 
             var caps = data.GetProperty("capabilities").EnumerateArray().Select(e => e.GetString()).ToArray();
             Assert.Contains("extract.naturalQuery", caps);
