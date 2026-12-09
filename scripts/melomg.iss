@@ -5,7 +5,11 @@
 ;   iscc scripts\melomg.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.6.0"
+  #define AppVersion "3.0.0"
+#endif
+
+#ifndef MelomgPublishDir
+  #define MelomgPublishDir "..\app\melomg"
 #endif
 
 #ifndef OutputDir
@@ -28,8 +32,16 @@ AppId={{D71F4A92-9E30-4B18-8E55-6A12C489E303}
 AppName=Meloberry MELOMG
 AppVersion={#AppVersion}
 AppVerName=Meloberry MELOMG {#AppVersion}
-AppPublisher=Meloberry
+AppPublisher=Quartz Technologies
 AppPublisherURL=https://github.com/doc-shashank/meloberry-melomg/
+AppSupportURL=https://github.com/doc-shashank/meloberry-melomg/issues
+AppUpdatesURL=https://github.com/doc-shashank/meloberry-melomg/releases
+VersionInfoVersion={#AppVersion}.0
+VersionInfoCompany=Quartz Technologies
+VersionInfoProductName=Meloberry MELOMG
+VersionInfoProductVersion={#AppVersion}
+VersionInfoDescription=Meloberry MELOMG Setup
+VersionInfoCopyright=Copyright (C) 2025-2026 Quartz Technologies
 DefaultDirName={autopf}\Meloberry\MELOMG
 DefaultGroupName=Meloberry MELOMG
 DisableWelcomePage=no
@@ -39,6 +51,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 Compression=lzma2/ultra64
+InternalCompressLevel=ultra64
+LZMAUseSeparateProcess=yes
 SolidCompression=yes
 WizardStyle=modern
 WizardImageFile=icons\wizard-banner-melomg.bmp
@@ -50,7 +64,7 @@ OutputBaseFilename=Meloberry-MELOMG-{#AppVersion}-Setup
 ChangesEnvironment=yes
 UninstallDisplayIcon={app}\melomg.exe
 CloseApplications=yes
-CloseApplicationsFilter=*.exe
+CloseApplicationsFilter=*.exe,*.dll
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -59,12 +73,15 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "addtopath"; Description: "Add MELOMG (melomg) to PATH"; GroupDescription: "Environment (PATH):"
 
 [InstallDelete]
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.json"
+Type: filesandordirs; Name: "{app}\runtimes"
 Type: filesandordirs; Name: "{app}\docs"
 
 [Files]
 Source: "..\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\app\meloberry-melomg-{#AppVersion}.exe"; DestDir: "{app}"; DestName: "melomg.exe"; Flags: ignoreversion
+Source: "{#MelomgPublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.xml"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\docs\*.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Code]
@@ -339,6 +356,14 @@ begin
   LayoutPrereqPage;
 end;
 
+function RunElevatedPrereqInstaller(InstallerPath, Args: string; var ResultCode: Integer): Boolean;
+begin
+  if IsAdminInstallMode then
+    Result := Exec(InstallerPath, Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+  else
+    Result := ShellExec('runas', InstallerPath, Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 procedure AutoInstallPrereqsClick(Sender: TObject);
 var
   ConfirmMsg, InstallerPath: string;
@@ -354,7 +379,7 @@ begin
   ConfirmMsg :=
     'Setup will download and install the following runtime from Microsoft:' + #13#10 + #13#10 +
     '  - .NET {#DotNet10RuntimeVersion} Runtime (x64) (' + DOTNET_RUNTIME_FILE + ')' + #13#10 + #13#10 +
-    'SHA-256 integrity will be verified before execution. Do you want to proceed?';
+    'SHA-256 integrity will be verified before execution. Administrator approval (UAC) may be requested. Do you want to proceed?';
 
   if SuppressibleMsgBox(ConfirmMsg, mbConfirmation, MB_YESNO or MB_DEFBUTTON1, IDYES) <> IDYES then
     Exit;
@@ -382,9 +407,9 @@ begin
   if Ok then
   begin
     InstallerPath := ExpandConstant('{tmp}\') + DOTNET_RUNTIME_FILE;
-    if Exec(InstallerPath, DOTNET_RUNTIME_ARGS, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    if RunElevatedPrereqInstaller(InstallerPath, DOTNET_RUNTIME_ARGS, ResultCode) then
     begin
-      if (ResultCode <> 0) and (ResultCode <> 3010) then
+      if IsAdminInstallMode and (ResultCode <> 0) and (ResultCode <> 3010) then
         SuppressibleMsgBox(
           '.NET 10 Runtime installer exited with code ' + IntToStr(ResultCode) + '.' + #13#10 +
           'You can retry or use "Manual Download..." to install it manually.',
@@ -393,7 +418,7 @@ begin
     else
     begin
       SuppressibleMsgBox(
-        'Failed to launch .NET 10 Runtime installer (error ' + IntToStr(ResultCode) + ').',
+        'Failed to launch .NET 10 Runtime installer (error ' + IntToStr(ResultCode) + '). If UAC was cancelled, retry or use "Manual Download...".',
         mbError, MB_OK, IDOK);
     end;
   end;

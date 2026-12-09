@@ -115,7 +115,7 @@ public sealed class SpecCliCommand : CliCommand
             """
             # extract
             Syntax: melomg extract <addr|pdfPath> [nums|all...] [-o dir] [opts]
-            Crop-only: renders PDF page region via Windows.Data.Pdf and crops to PNG/JPG (never dumps embedded /Image streams).
+            Crop-only: renders PDF page region via PDFium and crops to PNG/JPG (never dumps embedded /Image streams).
             Targeting:
               melomg extract Doc_...#2.1 -o ./assets --quality high
               melomg extract Doc_... 2.1 2.4 -o ./assets

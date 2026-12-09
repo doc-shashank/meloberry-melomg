@@ -26,7 +26,7 @@ public static class DependencyInjection
         services.AddSingleton<NativeOnnxRuntimeSessionHost>();
         services.AddSingleton<OnnxRuntimeManager>();
         services.AddSingleton<IOnnxRuntimeManager>(sp => sp.GetRequiredService<OnnxRuntimeManager>());
-        services.AddSingleton<IPdfPageRenderer, WindowsPdfPageRenderer>();
+        services.AddSingleton<IPdfPageRenderer, PdfiumPageRenderer>();
 
         services.AddSingleton<HybridOnnxPdfIngestionEngine>();
         services.AddSingleton<IPdfIngestionEngine>(sp => sp.GetRequiredService<HybridOnnxPdfIngestionEngine>());

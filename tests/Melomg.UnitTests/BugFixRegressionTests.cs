@@ -284,7 +284,7 @@ public sealed class BugFixRegressionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var engine = new HybridOnnxPdfIngestionEngine(onnx, new WindowsPdfPageRenderer());
+            var engine = new HybridOnnxPdfIngestionEngine(onnx, new PdfiumPageRenderer());
             var profile = await onnx.GetBuiltInDefaultProfileAsync();
 
             // Bug 30: Title decoding handles escaped parens and UTF-16BE BOM hex strings

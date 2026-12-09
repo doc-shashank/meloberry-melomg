@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifiers>win-x64;osx-arm64;linux-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <AssemblyName>melomg</AssemblyName>
     <RootNamespace>Melomg.Cli</RootNamespace>
@@ -12,14 +12,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <PublishDir>..\..\app\</PublishDir>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <SelfContained>false</SelfContained>
-    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <AllowedReferenceRelatedFileExtensions>.none</AllowedReferenceRelatedFileExtensions>
+    <PublishDir Condition="'$(RuntimeIdentifier)' == '' or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win'))">..\..\app\melomg\</PublishDir>
+    <PublishSingleFile Condition="'$(_IsPublishing)' == 'true' and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win'))">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(_IsPublishing)' == 'true' and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win'))">true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,15 +27,5 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
   </ItemGroup>
-
-  <Target Name="RenamePublishedExecutable" AfterTargets="Publish">
-    <PropertyGroup>
-      <_PublishedSourceExe>$([System.IO.Path]::Combine('$(PublishDir)', '$(AssemblyName).exe'))</_PublishedSourceExe>
-      <_PublishedTargetExe>$([System.IO.Path]::Combine('$(PublishDir)', 'meloberry-melomg-$(Version).exe'))</_PublishedTargetExe>
-    </PropertyGroup>
-    <Delete Files="$(_PublishedTargetExe)" Condition="Exists('$(_PublishedTargetExe)')" />
-    <Move SourceFiles="$(_PublishedSourceExe)" DestinationFiles="$(_PublishedTargetExe)" Condition="Exists('$(_PublishedSourceExe)')" />
-    <Message Importance="High" Text="Published executable: $(_PublishedTargetExe)" Condition="Exists('$(_PublishedTargetExe)')" />
-  </Target>
 
 </Project>

@@ -320,7 +320,7 @@ public sealed class OnnxRuntimeAndYoloTests
             Assert.Empty(truncatedDecoded.Figures);
 
             // TLG-009, TLG-012, TLG-013: Short expectedSha256 + inherited /Rotate 90 on parent /Pages + octal string escape
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var engine = new HybridOnnxPdfIngestionEngine(onnxEngine, renderer, sessionHost, rtFail);
             var testPdfPath = Path.Combine(tempRoot, "rotated_octal.pdf");
             await File.WriteAllBytesAsync(testPdfPath, BuildRotatedOctalPdfBytes());
@@ -534,7 +534,7 @@ public sealed class OnnxRuntimeAndYoloTests
             // Bug 27: Form XObject with /ProcSet [/PDF /Text /ImageB /ImageC] is parsed as Form, not misclassified as raster /Image.
             var formPdfPath = Path.Combine(tempRoot, "form_procset_imageb.pdf");
             await File.WriteAllBytesAsync(formPdfPath, BuildFormXObjectWithImageProcSetPdfBytes());
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var engine = new HybridOnnxPdfIngestionEngine(onnxEngine, renderer, sessionHost, rtManager);
             var builtInProfile = await onnxEngine.GetBuiltInDefaultProfileAsync();
             var formAnalysis = await engine.AnalyzePdfAsync(formPdfPath, builtInProfile);

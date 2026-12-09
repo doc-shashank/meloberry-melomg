@@ -150,7 +150,7 @@ public sealed class Phase1To6FeatureTests
             await File.WriteAllBytesAsync(pdfPath, BuildTwoPageStructuredPdf());
 
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var engine = new HybridOnnxPdfIngestionEngine(new OnnxProtobufEngine(opts), new WindowsPdfPageRenderer());
+            var engine = new HybridOnnxPdfIngestionEngine(new OnnxProtobufEngine(opts), new PdfiumPageRenderer());
             var extractor = new PdfTextStructureExtractor(engine);
 
             var textOpts = DocumentTextExtractionOptions.Create(format: "markdown", includeCaptions: false, excludeHeadersFooters: true, deHyphenate: true, normalizeLigatures: true).Value;

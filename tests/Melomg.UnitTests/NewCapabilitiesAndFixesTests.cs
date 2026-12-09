@@ -187,7 +187,7 @@ public sealed class NewCapabilitiesAndFixesTests
 
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var engine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PdfTextStructureExtractor(engine);
 

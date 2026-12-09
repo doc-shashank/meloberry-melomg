@@ -226,7 +226,7 @@ public sealed class HybridOnnxPdfIngestionEngine(
         try
         {
             var sessionRes = await pageRenderer.OpenSessionAsync(fullPath, cancellationToken);
-            if (sessionRes.IsSuccess && sessionRes.Value.RenderEngine == "windows-pdf")
+            if (sessionRes.IsSuccess && !string.IsNullOrWhiteSpace(sessionRes.Value.RenderEngine))
                 renderSession = sessionRes.Value;
             else if (sessionRes.IsSuccess)
                 await sessionRes.Value.DisposeAsync();

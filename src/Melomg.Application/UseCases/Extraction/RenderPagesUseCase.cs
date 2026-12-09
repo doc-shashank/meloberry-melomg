@@ -50,6 +50,6 @@ public sealed class RenderPagesHandler(
 
         return new RenderPagesResponse(
             doc.Id, outDir, optsRes.Value.Format, optsRes.Value.Dpi, optsRes.Value.Quality, optsRes.Value.Overlay,
-            artifacts.FirstOrDefault()?.RenderEngine ?? "windows-pdf", artifacts.Count, artifacts);
+            artifacts.FirstOrDefault()?.RenderEngine ?? "pdfium", artifacts.Count, artifacts);
     }
 }

@@ -157,7 +157,7 @@ public sealed class ExtractFiguresHandler(
 
         return new ExtractFiguresResponse(
             document.Id, outDir, options.Format, options.Dpi, options.PaddingPx, options.Quality,
-            options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "windows-pdf",
+            options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "pdfium",
             artifacts.Count, command.Quiet ? null : artifacts, cleanedOverlays, retainDatabase,
             DocumentVocabularyDto.FromDomain(document.Vocabulary), manifestPath);
     }
@@ -275,7 +275,7 @@ public sealed class ExtractFiguresHandler(
 
             return new ExtractFiguresResponse(
                 document.Id, outDir, options.Format, options.Dpi, options.PaddingPx, options.Quality,
-                options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "windows-pdf",
+                options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "pdfium",
                 artifacts.Count, command.Quiet ? null : artifacts, CleanedOverlayCount: 0, RetainedDatabase: command.RetainDatabase,
                 DocumentVocabularyDto.FromDomain(document.Vocabulary), manifestPath);
         }
@@ -338,7 +338,7 @@ public sealed class ExtractFiguresHandler(
 
         return new ExtractFiguresResponse(
             document.Id, outDir, options.Format, options.Dpi, options.PaddingPx, options.Quality,
-            options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "windows-pdf",
+            options.IncludeCaption, artifacts.FirstOrDefault()?.RenderEngine ?? "pdfium",
             artifacts.Count, command.Quiet ? null : artifacts, cleanedOverlays, RetainedDatabase: true,
             DocumentVocabularyDto.FromDomain(document.Vocabulary), manifestPath,
             ReusedExisting: reusedExisting ? true : null);

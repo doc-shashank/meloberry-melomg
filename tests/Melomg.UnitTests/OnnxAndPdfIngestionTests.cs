@@ -65,7 +65,7 @@ public sealed class OnnxAndPdfIngestionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
 
@@ -180,7 +180,7 @@ public sealed class OnnxAndPdfIngestionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
             var profile = await onnx.GetBuiltInDefaultProfileAsync();
@@ -247,7 +247,7 @@ public sealed class OnnxAndPdfIngestionTests
             {
                 var pngOut = await extractor.ExtractFigureAsync(doc, fig, ExtractionOptions.Create("png", 100, 4).Value, Path.Combine(tempRoot, "out16"));
                 Assert.True(pngOut.IsSuccess, pngOut.Error?.Description);
-                Assert.Equal("windows-pdf", pngOut.Value.RenderEngine);
+                Assert.Equal("pdfium", pngOut.Value.RenderEngine);
                 Assert.True((await extractor.VerifyExtractedImageAsync(pngOut.Value.OutputImagePath)).IsSuccess);
                 Assert.True(pngOut.Value.FileSizeBytes > 300);
 
@@ -269,7 +269,7 @@ public sealed class OnnxAndPdfIngestionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
             var profile = await onnx.GetBuiltInDefaultProfileAsync();
@@ -570,7 +570,7 @@ public sealed class OnnxAndPdfIngestionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
 
@@ -624,7 +624,7 @@ public sealed class OnnxAndPdfIngestionTests
             // 1. Default crop via Windows.Data.Pdf: excludes caption, renders real Helvetica glyph pixels
             var cleanRes = await extractor.ExtractFigureAsync(doc, fig, ExtractionOptions.Create("png", 150, 8).Value, outDir);
             Assert.True(cleanRes.IsSuccess);
-            Assert.Equal("windows-pdf", cleanRes.Value.RenderEngine);
+            Assert.Equal("pdfium", cleanRes.Value.RenderEngine);
             Assert.False(cleanRes.Value.IncludedCaption);
 
             var (cleanW, cleanH, cleanRgb) = DecodePngRgbForTest(await File.ReadAllBytesAsync(cleanRes.Value.OutputImagePath));
@@ -718,7 +718,7 @@ public sealed class OnnxAndPdfIngestionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
 
             var pdfPath = Path.Combine(tempRoot, "cropbox_paper.pdf");
@@ -925,7 +925,7 @@ public sealed class OnnxAndPdfIngestionTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var onnx = new OnnxProtobufEngine(opts);
-            var renderer = new WindowsPdfPageRenderer();
+            var renderer = new PdfiumPageRenderer();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rt = new OnnxRuntimeManager(opts, onnx, sessionHost);
             var engine = new HybridOnnxPdfIngestionEngine(onnx, renderer, sessionHost, rt);
@@ -1229,7 +1229,7 @@ public sealed class OnnxAndPdfIngestionTests
     private sealed class SpyRenderSession(int pageCount) : IPdfRenderSession
     {
         public int PageCount => pageCount;
-        public string RenderEngine => "windows-pdf";
+        public string RenderEngine => "pdfium";
         public int DisposeCount { get; private set; }
 
         public Task<Melomg.Domain.Common.Result<RenderedRgbBitmap>> RenderPageAsync(
