@@ -26,24 +26,24 @@ internal static class ControlPanelPageBuilder
   <title>melomg Control Panel — v{{version}}</title>
   <style>
     :root, [data-theme="berry"] {
-      --bg: #120d16; --surface: #1b1322; --surface-2: #24192e; --border: #362545;
-      --text: #f3edf7; --muted: #b09ec0; --accent: #c84b89; --accent-hover: #df5b9c;
-      --accent-soft: rgba(200, 75, 137, 0.16); --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
+      --bg: #fdf6f9; --surface: #ffffff; --surface-2: #f9eef3; --border: #ecd7e0;
+      --text: #1f1722; --muted: #6c5b70; --accent: #b8295b; --accent-hover: #9f204d;
+      --accent-soft: #fce8ef; --ok: #198754; --warn: #d97706; --bad: #dc3545;
     }
     [data-theme="light"] {
-      --bg: #f6f7fb; --surface: #ffffff; --surface-2: #f0f2f8; --border: #dce1ec;
-      --text: #161822; --muted: #5a6275; --accent: #7c3aed; --accent-hover: #6d28d9;
-      --accent-soft: rgba(124, 58, 237, 0.12); --ok: #059669; --warn: #d97706; --bad: #dc2626;
+      --bg: #f6f8fa; --surface: #ffffff; --surface-2: #eef2f6; --border: #e2e8f0;
+      --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent-hover: #1d4ed8;
+      --accent-soft: #dbeafe; --ok: #198754; --warn: #d97706; --bad: #dc3545;
     }
     [data-theme="dark"] {
-      --bg: #0f1117; --surface: #171a23; --surface-2: #1f2330; --border: #2c3244;
-      --text: #e8ecf5; --muted: #8f9bb3; --accent: #3b82f6; --accent-hover: #2563eb;
-      --accent-soft: rgba(59, 130, 246, 0.16); --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
+      --bg: #0f1117; --surface: #181b24; --surface-2: #202431; --border: #2a2f3d;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #f43f5e; --accent-hover: #e11d48;
+      --accent-soft: #311520; --ok: #198754; --warn: #d97706; --bad: #dc3545;
     }
     [data-theme="paper"] {
-      --bg: #f5f1e8; --surface: #fbf8f1; --surface-2: #eee7d7; --border: #d8ccb5;
-      --text: #27221b; --muted: #6b6152; --accent: #9a3412; --accent-hover: #7c2d12;
-      --accent-soft: rgba(154, 52, 18, 0.12); --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+      --bg: #f7f3e9; --surface: #fffdf8; --surface-2: #efe9dc; --border: #e7dcc8;
+      --text: #2c241b; --muted: #6f6254; --accent: #9a3412; --accent-hover: #7c2d12;
+      --accent-soft: #ffedd5; --ok: #198754; --warn: #d97706; --bad: #dc3545;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
@@ -302,7 +302,36 @@ internal static class ControlPanelPageBuilder
 (() => {
   const CSRF = {{encodedCsrf}};
   const $ = id => document.getElementById(id);
+  const VALID_THEMES = new Set(["berry", "light", "dark", "paper"]);
   let dirty = false;
+
+  function applyTheme(theme) {
+    const next = VALID_THEMES.has(theme) ? theme : "berry";
+    document.documentElement.dataset.theme = next;
+    $("themeSeg")?.querySelectorAll("button").forEach(b => {
+      b.classList.toggle("active", b.dataset.themeVal === next);
+    });
+    if ($("maskPreview")) drawMaskPreview();
+  }
+
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const initialTheme = (params.get("theme") || "").trim().toLowerCase();
+    if (VALID_THEMES.has(initialTheme)) {
+      applyTheme(initialTheme);
+    }
+    const isGuiEmbedded = params.get("gui") === "1" || params.get("embedded") === "1" || window.self !== window.top;
+    if (isGuiEmbedded && $("themeSeg")) {
+      $("themeSeg").style.display = "none";
+    }
+  })();
+
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (msg && typeof msg === "object" && msg.type === "mby-host-theme" && typeof msg.theme === "string") {
+      applyTheme(msg.theme.trim().toLowerCase());
+    }
+  });
 
   function toast(msg, isErr) {
     const el = $("toast");
@@ -352,7 +381,8 @@ internal static class ControlPanelPageBuilder
       ctx.font = "bold 14px system-ui";
       ctx.fillText(text, 8, 19);
       if (metaOnly) {
-        ctx.strokeStyle = "#c84b89";
+        const accentColor = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#b8295b";
+        ctx.strokeStyle = accentColor;
         ctx.setLineDash([4, 3]);
         ctx.lineWidth = 2;
         ctx.strokeRect(0, 0, w, h);
@@ -471,9 +501,7 @@ internal static class ControlPanelPageBuilder
 
   $("themeSeg").querySelectorAll("button").forEach(btn => {
     btn.onclick = () => {
-      $("themeSeg").querySelectorAll("button").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      document.documentElement.dataset.theme = btn.dataset.themeVal;
+      applyTheme(btn.dataset.themeVal);
     };
   });
 
