@@ -413,6 +413,11 @@ begin
         SuppressibleMsgBox(
           '.NET 10 Runtime installer exited with code ' + IntToStr(ResultCode) + '.' + #13#10 +
           'You can retry or use "Manual Download..." to install it manually.',
+          mbError, MB_OK, IDOK)
+      else if (not IsAdminInstallMode) and (not HasDotNet10Runtime) then
+        SuppressibleMsgBox(
+          '.NET 10 Runtime was still not detected after running the installer.' + #13#10 + #13#10 +
+          'The runtime installer may have failed or been cancelled. You can retry or use "Manual Download..." to install it directly from Microsoft.',
           mbError, MB_OK, IDOK);
     end
     else
