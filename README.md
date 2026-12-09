@@ -11,10 +11,10 @@ Stateless, AI-agent-first PDF image/diagram crop extractor complementing the Mel
 
 ## Docs
 
-- [COMMANDS.md](COMMANDS.md) — Consolidated 13-verb + setup command reference
-- [AI_AGENT_PLAYBOOK.md](AI_AGENT_PLAYBOOK.md) — Minimal-token agent workflows & `mby` handoff
-- [ONNX_AND_DETECTION.md](ONNX_AND_DETECTION.md) — ONNX Runtime, strict allowlist decoding, and table/box exclusion
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Clean Architecture layers, SQLite schema, and storage layout
+- [docs/COMMANDS.md](docs/COMMANDS.md) — Consolidated 13-verb + setup command reference
+- [docs/AI_AGENT_PLAYBOOK.md](docs/AI_AGENT_PLAYBOOK.md) — Minimal-token agent workflows & `mby` handoff
+- [docs/ONNX_AND_DETECTION.md](docs/ONNX_AND_DETECTION.md) — ONNX Runtime, strict allowlist decoding, and table/box exclusion
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Clean Architecture layers, SQLite schema, and storage layout
 
 ## Entity IDs & `#` Addressing
 
@@ -43,3 +43,12 @@ Stateless, AI-agent-first PDF image/diagram crop extractor complementing the Mel
 ## Exit Codes
 
 `0` Success | `1` General/IO Error | `2` Validation/JSON/Lint Error | `3` Not Found | `4` Conflict (`Figure.AmbiguousNumber`, `Project.AlreadyExists`, `Project.PdfConflict`)
+
+## License
+
+**Meloberry Melomg** (`doc-shashank/meloberry-melomg`) — <https://github.com/doc-shashank/meloberry-melomg>
+Copyright (C) 2025-2026 Shashank Agrahari
+
+This program is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License** as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE.txt](LICENSE.txt) for the full license text.

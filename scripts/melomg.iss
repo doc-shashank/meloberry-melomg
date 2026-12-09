@@ -30,6 +30,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+LicenseFile=..\LICENSE.txt
 SetupIconFile=icons\melomg.ico
 OutputDir={#OutputDir}
 OutputBaseFilename=Meloberry-MELOMG-{#AppVersion}-Setup
@@ -48,6 +49,8 @@ Name: "addtopath"; Description: "Add MELOMG (melomg) to PATH"; GroupDescription:
 Type: filesandordirs; Name: "{app}\docs"
 
 [Files]
+Source: "..\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\app\meloberry-melomg-{#AppVersion}.exe"; DestDir: "{app}"; DestName: "melomg.exe"; Flags: ignoreversion
 Source: "..\docs\*.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 

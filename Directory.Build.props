@@ -3,6 +3,9 @@
     <VersionPrefix>2.6.0</VersionPrefix>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Meloberry Melomg</Product>
+    <Authors>Shashank Agrahari</Authors>
+    <Copyright>Copyright (C) 2025-2026 Shashank Agrahari</Copyright>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <NuGetAudit>false</NuGetAudit>
     <RestoreBuildInParallel>false</RestoreBuildInParallel>
     <BuildInParallel>false</BuildInParallel>

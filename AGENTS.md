@@ -20,15 +20,16 @@ melomg/
 ├── .gitignore
 ├── AGENTS.md
 ├── Directory.Build.props
+├── LICENSE.txt
 ├── Melomg.sln
+├── README.md
 ├── app/                                      # (gitignored) Release single-file publish output (meloberry-melomg-<ver>.exe)
 ├── bin/                                      # (gitignored) Build & test outputs (dotnet/debug, dotnet/release, dotnet/tests, obj/)
 ├── docs/
 │   ├── AI_AGENT_PLAYBOOK.md
 │   ├── ARCHITECTURE.md
 │   ├── COMMANDS.md
-│   ├── ONNX_AND_DETECTION.md
-│   └── README.md
+│   └── ONNX_AND_DETECTION.md
 ├── scripts/
 │   └── melomg.iss                            # Inno Setup 6 standalone installer script (melomg.exe + PATH)
 ├── src/
@@ -193,8 +194,8 @@ melomg/
 * **`scripts/melomg.iss`**: Inno Setup 6 script packaging the published `meloberry-melomg-<ver>.exe` as `melomg.exe` alongside docs with optional `PATH` registration.
 * **`AGENTS.md`**: Agent operating directives, repository layout map, and architectural file summaries.
 
-### Documentation (`docs/`)
-* **`docs/README.md`**: High-level product overview, crop-only and image/diagram-only guarantees, entity ID / `#` addressing syntax, global flags, and exit codes.
+### Documentation (`README.md`, `docs/`)
+* **`README.md`**: High-level product overview, crop-only and image/diagram-only guarantees, entity ID / `#` addressing syntax, global flags, exit codes, and license notice.
 * **`docs/COMMANDS.md`**: Complete 16-verb stateless CLI reference and strict validation contracts.
 * **`docs/AI_AGENT_PLAYBOOK.md`**: Minimal-token agent usage workflows, anomaly-only QA, manifest generation, and `mby` handoff recipes.
 * **`docs/ARCHITECTURE.md`**: 4-layer Clean Architecture diagram, SQLite schema (`DocumentMeta`, `DocumentPages`, `DocumentFigures`, `DocumentFigureMasks`), concurrency rules, and safe cleanup guarantees.
