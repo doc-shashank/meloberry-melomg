@@ -6,29 +6,21 @@
     <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
-    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <AssemblyName>melomg</AssemblyName>
     <RootNamespace>Melomg.Cli</RootNamespace>
     <ApplicationIcon>..\..\scripts\icons\melomg.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- Suppress IL2104 from external Microsoft WinRT projections (Microsoft.Windows.SDK.NET / WinRT.Runtime) while keeping strict trim warnings-as-errors for all Melomg code -->
-    <NoWarn>$(NoWarn);IL2104</NoWarn>
     <PublishDir>..\..\app\</PublishDir>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <SelfContained>true</SelfContained>
-    <PublishTrimmed>true</PublishTrimmed>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SelfContained>false</SelfContained>
+    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
-
-  <ItemGroup Condition="'$(Configuration)' == 'Release'">
-    <TrimmerRootAssembly Include="Microsoft.ML.OnnxRuntime" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Melomg.Application\Melomg.Application.csproj" />
