@@ -23,7 +23,7 @@ melomg/
 ├── LICENSE.txt
 ├── Melomg.sln
 ├── README.md
-├── app/                                      # (gitignored) Release single-file publish output (meloberry-melomg-<ver>.exe)
+├── app/                                      # (gitignored) Release Windows x64 publish output (app/melomg/melomg.exe)
 ├── bin/                                      # (gitignored) Build & test outputs (dotnet/debug, dotnet/release, dotnet/tests, obj/)
 ├── docs/
 │   ├── AI_AGENT_PLAYBOOK.md
@@ -31,7 +31,7 @@ melomg/
 │   ├── COMMANDS.md
 │   └── ONNX_AND_DETECTION.md
 ├── scripts/
-│   └── melomg.iss                            # Inno Setup 6 standalone installer script (melomg.exe + PATH)
+│   └── melomg.iss                            # Inno Setup 6 Windows x64 installer script (Meloberry-MELOMG-<ver>-Setup.exe, registry discovery + PATH)
 ├── src/
 │   ├── Directory.Build.props
 │   ├── Melomg.Domain/
@@ -189,9 +189,9 @@ melomg/
 
 ### Root Solution & Build Configuration
 * **`Melomg.sln`**: Visual Studio solution organizing the 4 `src/` Clean Architecture projects (`Domain`, `Application`, `Infrastructure`, `Cli`) and 3 `tests/` xUnit suites (`UnitTests`, `CliTests`, `ArchitectureTests`).
-* **`Directory.Build.props`, `src/Directory.Build.props`, `tests/Directory.Build.props`**: Shared MSBuild properties setting the unified `<VersionPrefix>` (`2.4.1`), invariant globalization, and centralized output paths under `bin/dotnet/{debug,release,tests}` and `bin/obj/`.
+* **`Directory.Build.props`, `src/Directory.Build.props`, `tests/Directory.Build.props`**: Shared MSBuild properties setting the unified `<VersionPrefix>` (`3.0.0`), invariant globalization, and centralized output paths under `bin/dotnet/{debug,release,tests}` and `bin/obj/`.
 * **`.gitignore`**: Ignores build/publish directories (`bin/`, `obj/`, `/app/`), compiled native/managed binaries, ONNX weights, SQLite runtime files (`*.db*`, `.melomg_id_clock`), and OS/editor files.
-* **`scripts/melomg.iss`**: Inno Setup 6 script packaging the published `meloberry-melomg-<ver>.exe` as `melomg.exe` alongside docs with optional `PATH` registration.
+* **`scripts/melomg.iss`**: Inno Setup 6 Windows x64 installer script packaging `melomg.exe`, PDFium/ONNX libraries, and docs into `{MeloberryInstallDir}\MELOMG` (fallback `{autopf}\Meloberry\MELOMG`) with Windows registry discovery (`Software\Quartz Technologies\Melomg`) and optional `PATH` registration.
 * **`AGENTS.md`**: Agent operating directives, repository layout map, and architectural file summaries.
 
 ### Documentation (`README.md`, `docs/`)

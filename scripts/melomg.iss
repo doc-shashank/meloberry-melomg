@@ -42,7 +42,7 @@ VersionInfoProductName=Meloberry MELOMG
 VersionInfoProductVersion={#AppVersion}
 VersionInfoDescription=Meloberry MELOMG Setup
 VersionInfoCopyright=Copyright (C) 2025-2026 Quartz Technologies
-DefaultDirName={autopf}\Meloberry\MELOMG
+DefaultDirName={code:GetDefaultMelomgDir}
 DefaultGroupName=Meloberry MELOMG
 DisableWelcomePage=no
 DisableProgramGroupPage=yes
@@ -84,9 +84,13 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MelomgPublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.xml"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\docs\*.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
+[Registry]
+Root: HKA; Subkey: "Software\Quartz Technologies\Melomg"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Quartz Technologies\Melomg"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
+
 [Code]
 const
-  SUITE_UNINSTALL_KEY = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{3A91C7F4-7B22-4C61-B19E-5F04D829B202}_is1';
+  MELOBERRY_DISCOVERY_KEY = 'Software\Quartz Technologies\Meloberry';
   MELOMG_UNINSTALL_KEY = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D71F4A92-9E30-4B18-8E55-6A12C489E303}_is1';
   DOTNET_RUNTIME_URL = '{#DotNet10RuntimeUrl}';
   DOTNET_RUNTIME_FILE = '{#DotNet10RuntimeFile}';
@@ -231,50 +235,24 @@ begin
     OutUninstall := '';
 end;
 
-function FindInstalledEntry(SubKey: string;
-  var FoundRoot: Integer; var FoundVersion, FoundLocation, FoundUninstall: string): Boolean;
+function GetDefaultMelomgDir(Param: string): string;
+var
+  RootKey: Integer;
+  MeloberryDir: string;
 begin
   if IsAdminInstallMode then
-  begin
-    if QueryUninstallRoot(HKLM, SubKey, FoundVersion, FoundLocation, FoundUninstall) then
-    begin
-      FoundRoot := HKLM;
-      Result := True;
-      Exit;
-    end;
-    if QueryUninstallRoot(HKCU, SubKey, FoundVersion, FoundLocation, FoundUninstall) then
-    begin
-      FoundRoot := HKCU;
-      Result := True;
-      Exit;
-    end;
-  end
+    RootKey := HKLM
   else
+    RootKey := HKCU;
+
+  if RegQueryStringValue(RootKey, MELOBERRY_DISCOVERY_KEY, 'InstallDir', MeloberryDir) and
+     (Trim(MeloberryDir) <> '') then
   begin
-    if QueryUninstallRoot(HKCU, SubKey, FoundVersion, FoundLocation, FoundUninstall) then
-    begin
-      FoundRoot := HKCU;
-      Result := True;
-      Exit;
-    end;
-    if QueryUninstallRoot(HKLM, SubKey, FoundVersion, FoundLocation, FoundUninstall) then
-    begin
-      FoundRoot := HKLM;
-      Result := True;
-      Exit;
-    end;
+    Result := AddBackslash(Trim(MeloberryDir)) + 'MELOMG';
+    Exit;
   end;
 
-  FoundRoot := 0;
-  FoundVersion := '';
-  FoundLocation := '';
-  FoundUninstall := '';
-  Result := False;
-end;
-
-function IsAppInstalled(SubKey: string): Boolean;
-begin
-  Result := RegKeyExists(HKCU, SubKey) or RegKeyExists(HKLM, SubKey);
+  Result := ExpandConstant('{autopf}\Meloberry\MELOMG');
 end;
 
 function HasDotNet10InRegRoot(RootKey: Integer): Boolean;
@@ -498,9 +476,8 @@ end;
 
 function InitializeSetup: Boolean;
 var
-  SuiteRoot, ExpectedRoot, OppositeRoot, Cmp: Integer;
+  ExpectedRoot, OppositeRoot, Cmp: Integer;
   FoundVer, FoundLoc, FoundUnins: string;
-  SuiteVer, SuiteLoc, SuiteUnins: string;
   ScopeExisting, ScopeCurrent: string;
 begin
   Result := True;
@@ -550,23 +527,6 @@ begin
     end
     else
       InstallMode := imRepair;
-  end;
-
-  if FindInstalledEntry(SUITE_UNINSTALL_KEY, SuiteRoot, SuiteVer, SuiteLoc, SuiteUnins) then
-  begin
-    if (SuiteLoc <> '') and FileExists(AddBackslash(SuiteLoc) + 'MELOMG\melomg.exe') then
-    begin
-      if SuppressibleMsgBox(
-        'Meloberry Complete is already installed at:' + #13#10 +
-        SuiteLoc + #13#10 + #13#10 +
-        'Meloberry Complete already includes melomg.exe. Installing Standalone MELOMG separately may cause PATH conflicts.' + #13#10 + #13#10 +
-        'Do you still want to continue with Standalone MELOMG installation?',
-        mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDNO then
-      begin
-        Result := False;
-        Exit;
-      end;
-    end;
   end;
 end;
 
@@ -765,8 +725,6 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   AppDataDir, PromptMsg: string;
-  SuiteRoot: Integer;
-  SuiteVer, SuiteLoc, SuiteUnins: string;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
@@ -775,12 +733,6 @@ begin
 
     if UninstallSilent then
       Exit;
-
-    if FindInstalledEntry(SUITE_UNINSTALL_KEY, SuiteRoot, SuiteVer, SuiteLoc, SuiteUnins) then
-    begin
-      if (SuiteLoc <> '') and FileExists(AddBackslash(SuiteLoc) + 'MELOMG\melomg.exe') then
-        Exit;
-    end;
 
     AppDataDir := ExpandConstant('{localappdata}\Meloberry');
     if not DirExists(AppDataDir) then
