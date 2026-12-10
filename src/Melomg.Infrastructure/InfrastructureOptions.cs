@@ -63,67 +63,6 @@ public sealed class MelomgStorageOptions
             : DefaultUnoverriddenAppDataDirectory;
     }
 
-    internal void TryMigrateLegacyAppDataIfNeeded()
-    {
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MELOMG_APP_DATA")) ||
-            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MELOMG_APPDATA")))
-        {
-            return;
-        }
-
-        if (!string.Equals(
-                Path.GetFullPath(AppDataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                Path.GetFullPath(DefaultUnoverriddenAppDataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        string legacyRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meloberry");
-        if (!Directory.Exists(legacyRoot))
-            return;
-
-        try
-        {
-            string legacyOrtDir = Path.Combine(legacyRoot, "runtime", "onnxruntime");
-            string targetOrtDir = Path.Combine(AppDataDirectory, "runtime", "onnxruntime");
-            if (Directory.Exists(legacyOrtDir) && !Directory.Exists(targetOrtDir))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(targetOrtDir)!);
-                Directory.Move(legacyOrtDir, targetOrtDir);
-            }
-        }
-        catch { }
-
-        try
-        {
-            string legacyPretrained = Path.Combine(legacyRoot, "models", OnnxModelProfile.PretrainedModelName);
-            if (File.Exists(legacyPretrained) && !File.Exists(PretrainedModelPath))
-            {
-                Directory.CreateDirectory(ModelsDirectory);
-                File.Move(legacyPretrained, PretrainedModelPath);
-            }
-        }
-        catch { }
-
-        try
-        {
-            string legacySettings = Path.Combine(legacyRoot, "melomg_settings.db");
-            if (File.Exists(legacySettings) && !File.Exists(SettingsDbPath))
-            {
-                Directory.CreateDirectory(AppDataDirectory);
-                File.Move(legacySettings, SettingsDbPath);
-                foreach (var suffix in new[] { "-wal", "-shm" })
-                {
-                    string legacySidecar = legacySettings + suffix;
-                    string targetSidecar = SettingsDbPath + suffix;
-                    if (File.Exists(legacySidecar) && !File.Exists(targetSidecar))
-                        File.Move(legacySidecar, targetSidecar);
-                }
-            }
-        }
-        catch { }
-    }
 }
 
 public sealed class WorkingDirectoryProvider : IWorkingDirectoryProvider

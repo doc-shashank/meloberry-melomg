@@ -15,7 +15,6 @@ public static class DependencyInjection
     {
         var options = new MelomgStorageOptions();
         configure?.Invoke(options);
-        options.TryMigrateLegacyAppDataIfNeeded();
 
         services.AddSingleton(options);
         services.AddSingleton<IWorkingDirectoryProvider, WorkingDirectoryProvider>();

@@ -2,14 +2,15 @@
 
 ## Mandatory Agent Directives
 
-1. **Keep `AGENTS.md` Synchronized:** Always update `AGENTS.md` whenever the workspace directory structure changes (files or folders added, removed, renamed, or moved).
-2. **Always Ask Alignment Questions Before Planning:** Before drafting any implementation plan, ask the user concise alignment and clarifying questions to confirm scope, contracts, and edge cases.
-3. **Always Follow Clean Architecture for C#:** Strictly maintain the 4-layer Clean Architecture dependency rules enforced by `Melomg.ArchitectureTests`:
+1. **Unreleased Repository — Breaking Changes Allowed, Zero Backward Compatibility:** This repository is currently unreleased with no production user base. Breaking changes can happen and should be allowed to happen freely. There must be **no provision for maintaining backward compatibility** at all—do not add legacy migration logic, deprecated env-var aliases, retired model/schema shims, or backward-compatibility fallbacks. Remove obsolete code cleanly and update callers/tests directly.
+2. **Keep `AGENTS.md` Synchronized:** Always update `AGENTS.md` whenever the workspace directory structure changes (files or folders added, removed, renamed, or moved).
+3. **Always Ask Alignment Questions Before Planning:** Before drafting any implementation plan, ask the user concise alignment and clarifying questions to confirm scope, contracts, and edge cases.
+4. **Always Follow Clean Architecture for C#:** Strictly maintain the 4-layer Clean Architecture dependency rules enforced by `Melomg.ArchitectureTests`:
    - **`Melomg.Domain`** has **zero** project or third-party NuGet dependencies, zero `System.Console` usage, and encapsulates entities (`PdfDocument`, `DocumentFigure`, `OnnxModelProfile`) with private constructors and non-public property setters.
    - **`Melomg.Application`** depends **only** on `Melomg.Domain` and `Microsoft.Extensions.DependencyInjection.Abstractions` (never Infrastructure, CLI, SQLite, ONNX Runtime, WinRT, or `System.Console`).
    - **`Melomg.Infrastructure`** implements Application port interfaces (`Melomg.Application.Abstractions`) and owns SQLite persistence, WinRT PDF rendering, ONNX Runtime, image encoding, and filesystem I/O.
    - **`Melomg.Cli`** depends on `Melomg.Application` (and `Melomg.Infrastructure` **only** in the composition root `Hosting/CliApplicationRunner.cs`). Command classes in `Melomg.Cli.Commands` must never directly reference `Melomg.Infrastructure`, `Microsoft.Data.Sqlite`, `Microsoft.ML.OnnxRuntime`, or `System.Console` (always write through `IConsole`).
-4. **Always Prompt for Git Commit & Push:** After completing and verifying a plan, always ask the user whether they would like to `git commit` and/or `git push` the changes.
+5. **Always Prompt for Git Commit & Push:** After completing and verifying a plan, always ask the user whether they would like to `git commit` and/or `git push` the changes.
 
 ---
 
@@ -31,6 +32,8 @@ melomg/
 │   ├── COMMANDS.md
 │   └── ONNX_AND_DETECTION.md
 ├── scripts/
+│   ├── common/
+│   │   └── installer-common.inc.iss          # Shared Inno Setup 6 helpers mirrored from Meloberry scripts/common/
 │   └── melomg.iss                            # Inno Setup 6 Windows x64 installer script (Meloberry-MELOMG-<ver>-Setup.exe, registry discovery + PATH)
 ├── src/
 │   ├── Directory.Build.props
@@ -189,7 +192,7 @@ melomg/
 
 ### Root Solution & Build Configuration
 * **`Melomg.sln`**: Visual Studio solution organizing the 4 `src/` Clean Architecture projects (`Domain`, `Application`, `Infrastructure`, `Cli`) and 3 `tests/` xUnit suites (`UnitTests`, `CliTests`, `ArchitectureTests`).
-* **`Directory.Build.props`, `src/Directory.Build.props`, `tests/Directory.Build.props`**: Shared MSBuild properties setting the unified `<VersionPrefix>` (`3.0.0`), invariant globalization, and centralized output paths under `bin/dotnet/{debug,release,tests}` and `bin/obj/`.
+* **`Directory.Build.props`, `src/Directory.Build.props`, `tests/Directory.Build.props`**: Shared MSBuild properties setting the unified `<VersionPrefix>` (`0.1.0`), invariant globalization, and centralized output paths under `bin/dotnet/{debug,release,tests}` and `bin/obj/`.
 * **`.gitignore`**: Ignores build/publish directories (`bin/`, `obj/`, `/app/`), compiled native/managed binaries, ONNX weights, SQLite runtime files (`*.db*`, `.melomg_id_clock`), and OS/editor files.
 * **`scripts/melomg.iss`**: Inno Setup 6 Windows x64 installer script packaging `melomg.exe`, PDFium/ONNX libraries, and docs into `{MeloberryInstallDir}\MELOMG` (fallback `{autopf}\Meloberry\MELOMG`) with Windows registry discovery (`Software\Quartz Technologies\Melomg`) and optional `PATH` registration.
 * **`AGENTS.md`**: Agent operating directives, repository layout map, and architectural file summaries.
@@ -266,6 +269,6 @@ melomg/
 ---
 
 ### `tests/` (xUnit Test Suites — `net10.0-windows10.0.19041.0`)
-* **`Melomg.ArchitectureTests/` (`Melomg.ArchitectureTests.csproj`, `CleanCliDependencyRuleTests.cs`)**: Reflection- and IL-based architecture tests enforcing Clean Architecture dependency rules, domain entity encapsulation, strict visual `FigureCategory` allowlist, zero `System.Console` calls, and unified `2.4.1` assembly versioning.
+* **`Melomg.ArchitectureTests/` (`Melomg.ArchitectureTests.csproj`, `CleanCliDependencyRuleTests.cs`)**: Reflection- and IL-based architecture tests enforcing Clean Architecture dependency rules, domain entity encapsulation, strict visual `FigureCategory` allowlist, zero `System.Console` calls, and unified assembly versioning.
 * **`Melomg.CliTests/` (`Melomg.CliTests.csproj`, `TestCliHarness.cs`, `DualBootAndCommandsTests.cs`, `BugFixCliRegressionTests.cs`, `Phase36ContractTests.cs`)**: Shared `TestConsole` and PDF/workspace harness (`TestCliHarness`) plus end-to-end CLI command, JSON envelope, addressing, batch execution, error exit-code, bug regression, and Phase 3.6 contract (`version --json` capabilities, `prime --format agents-md`, natural query extraction, and `extract.dedupPdf` store reuse) tests.
 * **`Melomg.UnitTests/` (`Melomg.UnitTests.csproj`, `DomainAndOrderingTests.cs`, `FigureQueryParserAndDedupTests.cs`, `WorkspaceAndLintTests.cs`, `OnnxAndPdfIngestionTests.cs`, `OnnxRuntimeAndYoloTests.cs`, `MonotonicIdGeneratorTests.cs`, `BugFixRegressionTests.cs`, `PdfToUnicodeDecoderTests.cs`, `PdfParserUnitTests.cs`, `VisualAndCaptionRefinerTests.cs`, `PageFigureDetectorTests.cs`)**: Unit and integration tests covering domain invariants, natural query parsing, caption/vocabulary normalization, SQLite persistence and linting, ToUnicode CMap decoding, raw PDF object/content-stream parsing, visual box refinement and caption matching, multi-signal page figure detection, ONNX protobuf/YOLO decoding, runtime install/uninstall, monotonic ID generation, and bug regressions.

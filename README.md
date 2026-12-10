@@ -1,5 +1,7 @@
 # `melomg`
 
+> **Pre-release Notice:** Actively being developed so there will be a lot of breaking changes. Uninstalling the previous installation before installing a new build is recommended.
+
 Stateless, AI-agent-first PDF image/diagram crop extractor complementing the Meloberry CLI (`mby`). Automatically detects each PDF's figure caption vocabulary (`Fig.` vs `Figure` vs `Diagram`), lets caller agents target figures by number alone (`#2.1`, `2.1 2.4`), and strictly outputs page-rendered PNG/JPEG crops with adjustable quality.
 
 ## Guarantees
