@@ -16,7 +16,7 @@
   #define OutputDir "..\app\installers"
 #endif
 
-#if FileExists("..\..\..\scripts\prereq-manifest.iss")
+#if FileExists(AddBackslash(SourcePath) + "..\..\..\scripts\prereq-manifest.iss")
   #include "..\..\..\scripts\prereq-manifest.iss"
 #else
   #define DotNet10RuntimeVersion "10.0.16"
@@ -25,6 +25,15 @@
   #define DotNet10RuntimeSha256 "259da996c3c0a53e785602978964f4ded48eda3e108cef27b3b0c0d8d74befa1"
   #define DotNet10RuntimeArgs "/install /quiet /norestart"
   #define DotNet10ManualUrl "https://dotnet.microsoft.com/en-us/download/dotnet/10.0"
+#endif
+
+#if (Pos(":", MelomgPublishDir) > 0) || (Copy(MelomgPublishDir, 1, 2) == "\\")
+  #define ResolvedMelomgPublishDir MelomgPublishDir
+#else
+  #define ResolvedMelomgPublishDir AddBackslash(SourcePath) + MelomgPublishDir
+#endif
+#if !FileExists(AddBackslash(ResolvedMelomgPublishDir) + "melomg.exe")
+  #error "Missing melomg.exe in MelomgPublishDir (" + ResolvedMelomgPublishDir + "). Publish Melomg.Cli before compiling melomg.iss."
 #endif
 
 [Setup]
@@ -49,7 +58,7 @@ DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
 Compression=lzma2/ultra64
 InternalCompressLevel=ultra64
 LZMAUseSeparateProcess=yes
@@ -111,6 +120,7 @@ var
   MaintenancePage: TInputOptionWizardPage;
   MaintenanceAction: TMaintenanceAction;
   SilentExit: Boolean;
+  PrereqRebootRequired: Boolean;
   PrereqPage: TWizardPage;
   DownloadPage: TDownloadWizardPage;
   DotNetStatusLabel: TNewStaticText;
@@ -255,6 +265,33 @@ begin
   Result := ExpandConstant('{autopf}\Meloberry\MELOMG');
 end;
 
+function HasCmdSwitch(SwitchName: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), SwitchName) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function IsStableDotNet10Version(VerName: string): Boolean;
+var
+  Trimmed: string;
+begin
+  Trimmed := Trim(VerName);
+  Result :=
+    (Length(Trimmed) >= 4) and
+    (Pos('10.', Trimmed) = 1) and
+    (Trimmed[4] >= '0') and (Trimmed[4] <= '9') and
+    (Pos('-', Trimmed) = 0);
+end;
+
 function HasDotNet10InRegRoot(RootKey: Integer): Boolean;
 var
   Names: TArrayOfString;
@@ -265,7 +302,7 @@ begin
   begin
     for I := 0 to GetArrayLength(Names) - 1 do
     begin
-      if Pos('10.', Names[I]) = 1 then
+      if IsStableDotNet10Version(Names[I]) then
       begin
         Result := True;
         Exit;
@@ -283,7 +320,8 @@ begin
   begin
     try
       repeat
-        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+        if ((FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and
+           IsStableDotNet10Version(FindRec.Name) then
         begin
           Result := True;
           Break;
@@ -387,7 +425,14 @@ begin
     InstallerPath := ExpandConstant('{tmp}\') + DOTNET_RUNTIME_FILE;
     if RunElevatedPrereqInstaller(InstallerPath, DOTNET_RUNTIME_ARGS, ResultCode) then
     begin
-      if IsAdminInstallMode and (ResultCode <> 0) and (ResultCode <> 3010) then
+      if IsAdminInstallMode and (ResultCode = 3010) then
+      begin
+        PrereqRebootRequired := True;
+        SuppressibleMsgBox(
+          '.NET 10 Runtime installed successfully, but a system restart is required to finish setup.',
+          mbInformation, MB_OK, IDOK);
+      end
+      else if IsAdminInstallMode and (ResultCode <> 0) then
         SuppressibleMsgBox(
           '.NET 10 Runtime installer exited with code ' + IntToStr(ResultCode) + '.' + #13#10 +
           'You can retry or use "Manual Download..." to install it manually.',
@@ -484,6 +529,7 @@ begin
   InstallMode := imFresh;
   MaintenanceAction := maNone;
   SilentExit := False;
+  PrereqRebootRequired := False;
   ExistingVersion := '';
   ExistingUninstallCmd := '';
 
@@ -528,6 +574,63 @@ begin
     else
       InstallMode := imRepair;
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  InstallerPath: string;
+  ResultCode: Integer;
+begin
+  Result := '';
+
+  if WizardSilent and (not HasDotNet10Runtime) then
+  begin
+    if HasCmdSwitch('/SKIPPREREQS') then
+      Exit;
+
+    if not HasCmdSwitch('/INSTALLPREREQS') then
+    begin
+      Result :=
+        'Missing required prerequisite: .NET 10 Runtime (x64). ' +
+        'Install it first, or re-run silent setup with /INSTALLPREREQS (with administrator privileges) or /SKIPPREREQS.';
+      Exit;
+    end;
+
+    if not IsAdminInstallMode then
+    begin
+      Result :=
+        'Cannot auto-install .NET 10 Runtime silently without administrator privileges. ' +
+        'Re-run elevated with /ALLUSERS /INSTALLPREREQS, or install .NET 10 Runtime beforehand.';
+      Exit;
+    end;
+
+    try
+      DownloadTemporaryFile(DOTNET_RUNTIME_URL, DOTNET_RUNTIME_FILE, DOTNET_RUNTIME_SHA256, nil);
+    except
+      Result := 'Failed to download or verify .NET 10 Runtime: ' + GetExceptionMessage;
+      Exit;
+    end;
+
+    InstallerPath := ExpandConstant('{tmp}\') + DOTNET_RUNTIME_FILE;
+    if not Exec(InstallerPath, DOTNET_RUNTIME_ARGS, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    begin
+      Result := 'Failed to launch .NET 10 Runtime installer (error ' + IntToStr(ResultCode) + ').';
+      Exit;
+    end;
+
+    if ResultCode = 3010 then
+      PrereqRebootRequired := True
+    else if ResultCode <> 0 then
+    begin
+      Result := '.NET 10 Runtime installer exited with code ' + IntToStr(ResultCode) + '.';
+      Exit;
+    end;
+  end;
+end;
+
+function NeedRestart: Boolean;
+begin
+  Result := PrereqRebootRequired;
 end;
 
 procedure InitializeWizard;
@@ -676,9 +779,17 @@ begin
       UninsExe := RemoveQuotes(Trim(ExistingUninstallCmd));
       if (UninsExe <> '') and FileExists(UninsExe) then
       begin
-        Exec(UninsExe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-        SilentExit := True;
-        WizardForm.Close;
+        if Exec(UninsExe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode) then
+        begin
+          SilentExit := True;
+          WizardForm.Close;
+        end
+        else
+        begin
+          SuppressibleMsgBox(
+            'Failed to launch the uninstaller for Meloberry MELOMG (error ' + IntToStr(ResultCode) + ').',
+            mbError, MB_OK, IDOK);
+        end;
       end
       else
       begin
@@ -722,6 +833,19 @@ begin
     DeleteFile(FilePath);
 end;
 
+function HasMelomgAppData(AppDataDir: string): Boolean;
+begin
+  Result :=
+    DirExists(AppDataDir + '\melomg') or
+    DirExists(AppDataDir + '\models') or
+    DirExists(AppDataDir + '\runtime') or
+    FileExists(AppDataDir + '\melomg_settings.db') or
+    FileExists(AppDataDir + '\melomg_settings.db-wal') or
+    FileExists(AppDataDir + '\melomg_settings.db-shm') or
+    FileExists(AppDataDir + '\.melomg_id_clock') or
+    FileExists(AppDataDir + '\.melomg_id_clock.lock');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   AppDataDir, PromptMsg: string;
@@ -735,17 +859,16 @@ begin
       Exit;
 
     AppDataDir := ExpandConstant('{localappdata}\Meloberry');
-    if not DirExists(AppDataDir) then
+    if (not DirExists(AppDataDir)) or (not HasMelomgAppData(AppDataDir)) then
       Exit;
 
     PromptMsg :=
       'Do you also want to remove Meloberry MELOMG user data from:' + #13#10 +
-      AppDataDir + #13#10 + #13#10 +
+      AppDataDir + '\melomg' + #13#10 + #13#10 +
       'This will delete:' + #13#10 +
-      '  - melomg\ (Suite-shared MELOMG cache)' + #13#10 +
-      '  - melomg_settings.db & .melomg_id_clock*' + #13#10 +
-      '  - models\ & runtime\ (ONNX runtime & models)' + #13#10 + #13#10 +
-      'Choose No to keep your settings and downloaded models for future installations.';
+      '  - melomg\ (settings, document cache, ONNX runtime, models, and ID clock)' + #13#10 +
+      '  - Any legacy pre-migration MELOMG files in ' + AppDataDir + #13#10 + #13#10 +
+      'Any Meloberry Studio/CLI settings will be preserved. Choose No to keep your settings and downloaded models for future installations.';
 
     if MsgBox(PromptMsg, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
     begin
