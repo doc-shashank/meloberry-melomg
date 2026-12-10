@@ -273,9 +273,9 @@ public sealed class DocumentFigure : IIndexedEntity
     {
         (bool ok, category) = raw.Trim().ToLowerInvariant() switch
         {
-            "figure" or "fig" or "image" or "img" or "illustration" or "plate" => (true, FigureCategory.Figure),
-            "diagram" or "flowchart" or "schematic" or "scheme" => (true, FigureCategory.Diagram),
-            "chart" or "plot" or "graph" => (true, FigureCategory.Chart),
+            "figure" => (true, FigureCategory.Figure),
+            "diagram" => (true, FigureCategory.Diagram),
+            "chart" => (true, FigureCategory.Chart),
             _ => (false, default(FigureCategory))
         };
         return ok;
@@ -285,15 +285,14 @@ public sealed class DocumentFigure : IIndexedEntity
     {
         (bool ok, source) = raw.Trim().ToLowerInvariant() switch
         {
-            "onnx" or "onnxmodel" => (true, DetectionSource.OnnxModel),
-            "page-layout" or "pagelayout" or "pdf-xobject" or "pdfxobject" => (true, DetectionSource.PageLayout),
+            "onnx" => (true, DetectionSource.OnnxModel),
+            "page-layout" => (true, DetectionSource.PageLayout),
             "hybrid" => (true, DetectionSource.Hybrid),
             "manual" => (true, DetectionSource.Manual),
             _ => (false, DetectionSource.OnnxModel)
         };
         return ok;
     }
-
     public static string FormatSourceTag(DetectionSource source) => source switch
     {
         DetectionSource.PageLayout => "page-layout",

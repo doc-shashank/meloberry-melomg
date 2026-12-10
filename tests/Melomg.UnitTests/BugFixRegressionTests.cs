@@ -126,16 +126,12 @@ public sealed class BugFixRegressionTests
             Assert.Null(reloadedFig!.FigureNumber);
             Assert.Null(reloadedFig.NormalizedNumber);
 
-            // Bug 8: Filtering legacy non-image rows during SQLite rehydration compacts SortIndex 1..N with no gaps
+            // Compacting SortIndex 1..N when database rows have gapped SortIndex values
             await using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
             {
                 await conn.OpenAsync();
                 await using var cmd = conn.CreateCommand();
-                cmd.CommandText = """
-                    UPDATE DocumentFigures SET SortIndex = SortIndex + 10;
-                    INSERT INTO DocumentFigures (Id, SortIndex, PageNumber, PageFigureIndex, Category, BboxX, BboxY, BboxW, BboxH, Confidence, Source, Label, Caption)
-                    VALUES ('Fig_LegacyGap', 1, 1, 1, 'table', 20, 20, 100, 80, 0.90, 'onnx', 'Table 1', 'Table 1');
-                    """;
+                cmd.CommandText = "UPDATE DocumentFigures SET SortIndex = SortIndex + 10;";
                 await cmd.ExecuteNonQueryAsync();
             }
 

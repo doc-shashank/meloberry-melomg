@@ -239,34 +239,6 @@ public sealed class SqliteDocumentWorkspaceRepository(
             }
         }
 
-        // 3. Fallback for pre-2.3.0 registry entries whose SourceSha256/SourceCanonicalPath have not yet been backfilled
-        foreach (var c in candidates)
-        {
-            if (!string.IsNullOrWhiteSpace(c.Sha) || !string.IsNullOrWhiteSpace(c.Canon))
-                continue;
-
-            var doc = await SqliteWorkspaceMapper.LoadDocumentAsync(c.DbPath, c.StorageDir, cancellationToken);
-            if (doc is null) continue;
-
-            await RegisterDocumentAsync(doc, c.DbPath, cancellationToken);
-
-            bool shaMatch = !string.IsNullOrWhiteSpace(sha256Hash) &&
-                            string.Equals(doc.SourceSha256, sha256Hash, StringComparison.OrdinalIgnoreCase);
-            bool hasConflictingSha = !string.IsNullOrWhiteSpace(sha256Hash) &&
-                                     !string.IsNullOrWhiteSpace(doc.SourceSha256) &&
-                                     !shaMatch;
-            bool pathMetaMatch = !hasConflictingSha &&
-                                 !string.IsNullOrWhiteSpace(normalizedCanon) &&
-                                 fileSizeBytes.HasValue && lastWriteTimeUtc.HasValue &&
-                                 string.Equals(PathFileHelpers.ResolveCanonicalFilePath(doc.SourceCanonicalPath), normalizedCanon, StringComparison.OrdinalIgnoreCase) &&
-                                 doc.SourceFileSizeBytes == fileSizeBytes &&
-                                 doc.SourceLastWriteTimeUtc.HasValue &&
-                                 Math.Abs((doc.SourceLastWriteTimeUtc.Value - lastWriteTimeUtc.Value).TotalSeconds) <= 1.0;
-
-            if ((shaMatch || pathMetaMatch) && workingDirectoryProvider.FileExists(doc.StoredPdfPath))
-                return new DocumentLookupContext(doc, c.StorageDir, c.DbPath);
-        }
-
         return null;
     }
 

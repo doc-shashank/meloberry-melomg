@@ -236,16 +236,16 @@ public sealed class WorkspaceAndLintTests
     }
 
     [Fact]
-    public async Task LegacyDatabaseWithTableOrFormulaRows_SkipsNonVisualArtifactsOnLoad()
+    public async Task DatabaseWithUnsupportedCategoryRow_ThrowsInvalidDataExceptionOnLoad()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "melomg_legacy_db_" + Guid.NewGuid().ToString("N"));
+        var tempRoot = Path.Combine(Path.GetTempPath(), "melomg_invalid_cat_db_" + Guid.NewGuid().ToString("N"));
         var appData = Path.Combine(tempRoot, "appdata");
         var workDir = Path.Combine(tempRoot, "work");
         Directory.CreateDirectory(workDir);
 
         try
         {
-            var pdfPath = Path.Combine(tempRoot, "legacy.pdf");
+            var pdfPath = Path.Combine(tempRoot, "sample.pdf");
             await File.WriteAllBytesAsync(pdfPath, OnnxAndPdfIngestionTests.BuildSampleMultiPagePdfBytes());
 
             await using var sp = BuildProvider(appData);
@@ -255,28 +255,20 @@ public sealed class WorkspaceAndLintTests
             var res = await ingest.HandleAsync(new IngestPdfCommand(pdfPath, workDir, RetainDatabase: true, Offline: true));
             Assert.True(res.IsSuccess);
             string dbPath = res.Value.DatabasePath!;
-            int originalCount = res.Value.FigureCount;
 
-            // Inject legacy "Table" and "Formula" rows directly into SQLite
             await using (var conn = new SqliteConnection($"Data Source={dbPath}"))
             {
                 await conn.OpenAsync();
                 await using var cmd = conn.CreateCommand();
                 cmd.CommandText = """
                     INSERT INTO DocumentFigures (Id, SortIndex, PageNumber, PageFigureIndex, Category, BboxX, BboxY, BboxW, BboxH, Confidence, Source, Label, Caption)
-                    VALUES ('Fig_LegacyTable', 98, 1, 98, 'table', 20, 20, 100, 80, 0.90, 'onnx', 'Table 1', 'Table 1. Legacy table'),
-                           ('Fig_LegacyFormula', 99, 1, 99, 'formula', 20, 120, 100, 40, 0.90, 'onnx', 'Eq 1', 'Eq 1. Legacy formula');
+                    VALUES ('Fig_InvalidTable', 98, 1, 98, 'table', 20, 20, 100, 80, 0.90, 'onnx', 'Table 1', 'Table 1');
                     """;
                 await cmd.ExecuteNonQueryAsync();
             }
 
             var repo = scope.ServiceProvider.GetRequiredService<IDocumentWorkspaceRepository>();
-            var reloaded = await repo.FindDocumentAsync(res.Value.Id);
-            Assert.NotNull(reloaded);
-            Assert.Equal(originalCount, reloaded!.Document.Figures.Count);
-            Assert.DoesNotContain(reloaded.Document.Figures, f => f.Id is "Fig_LegacyTable" or "Fig_LegacyFormula");
-            Assert.All(reloaded.Document.Figures, f =>
-                Assert.True(f.Category is FigureCategory.Figure or FigureCategory.Diagram or FigureCategory.Chart));
+            await Assert.ThrowsAsync<InvalidDataException>(() => repo.FindDocumentAsync(res.Value.Id));
         }
         finally
         {

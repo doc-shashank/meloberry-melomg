@@ -67,46 +67,11 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
                 );
                 """;
             await cmd.ExecuteNonQueryAsync(cancellationToken);
-
-            await EnsureColumnsAsync(conn, "DocumentRegistry", [
-                ("WorkspaceMode", "TEXT NOT NULL DEFAULT 'standard'"),
-                ("VocabPrimaryPrefix", "TEXT NULL"),
-                ("SourceCanonicalPath", "TEXT NULL"),
-                ("SourceSha256", "TEXT NULL"),
-                ("SourceFileSizeBytes", "INTEGER NULL"),
-                ("SourceLastWriteTimeUtc", "TEXT NULL")
-            ], cancellationToken);
             _initialized = true;
         }
         finally
         {
             _initLock.Release();
-        }
-    }
-
-    internal static async Task<HashSet<string>> GetTableColumnsAsync(
-        SqliteConnection conn, string tableName, CancellationToken cancellationToken)
-    {
-        var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await using var pragmaCmd = conn.CreateCommand();
-        pragmaCmd.CommandText = $"PRAGMA table_info({tableName});";
-        await using var reader = await pragmaCmd.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-            cols.Add(reader.GetString(1));
-        return cols;
-    }
-
-    internal static async Task EnsureColumnsAsync(
-        SqliteConnection conn, string tableName, IEnumerable<(string Name, string Definition)> columns, CancellationToken cancellationToken)
-    {
-        var existingCols = await GetTableColumnsAsync(conn, tableName, cancellationToken);
-
-        foreach (var (name, def) in columns)
-        {
-            if (existingCols.Contains(name)) continue;
-            await using var alterCmd = conn.CreateCommand();
-            alterCmd.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {name} {def};";
-            await alterCmd.ExecuteNonQueryAsync(cancellationToken);
         }
     }
 
@@ -159,8 +124,6 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
 
         bool isBuiltIn = reader.GetInt32(2) != 0;
         string modelName = reader.GetString(0);
-        if (isBuiltIn && string.Equals(modelName, OnnxModelProfile.LegacyBuiltInModelFileName, StringComparison.OrdinalIgnoreCase))
-            modelName = OnnxModelProfile.BuiltInModelName;
         string modelPath = isBuiltIn ? string.Empty : reader.GetString(1);
         var classes = JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListString)
             ?? ["figure", "diagram", "chart"];

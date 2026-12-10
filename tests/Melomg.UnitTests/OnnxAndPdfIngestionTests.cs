@@ -27,18 +27,10 @@ public sealed class OnnxAndPdfIngestionTests
             Assert.True(builtIn.IsBuiltIn);
             Assert.Equal(OnnxModelProfile.BuiltInModelName, builtIn.ModelName);
             Assert.Equal(string.Empty, builtIn.ModelPath);
-            Assert.False(File.Exists(opts.BuiltInModelPath));
-
-            // Legacy 400-byte placeholder on disk must be rejected with Model.InvalidModelFormat
-            Directory.CreateDirectory(opts.ModelsDirectory);
-            await File.WriteAllBytesAsync(opts.BuiltInModelPath, OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel());
-            var legacyRes = await engine.InspectAndValidateModelAsync(opts.BuiltInModelPath);
-            Assert.False(legacyRes.IsSuccess);
-            Assert.Equal("Model.InvalidModelFormat", legacyRes.Error!.Code);
 
             // Custom valid ONNX protobuf model
             var customPath = Path.Combine(tempRoot, "custom_layout.onnx");
-            await File.WriteAllBytesAsync(customPath, OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel(512, 512, 18));
+            await File.WriteAllBytesAsync(customPath, TestOnnxModelBuilder.BuildSyntheticOnnxModel(512, 512, 18));
             var customRes = await engine.InspectAndValidateModelAsync(customPath);
             Assert.True(customRes.IsSuccess);
             Assert.Equal(512, customRes.Value.InputWidth);

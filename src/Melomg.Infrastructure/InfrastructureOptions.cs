@@ -13,7 +13,6 @@ public sealed class MelomgStorageOptions
     public string CacheDirectory => Path.Combine(AppDataDirectory, "cache");
     public string DocumentCacheDirectory => Path.Combine(CacheDirectory, "docs");
     public string ModelsDirectory => Path.Combine(AppDataDirectory, "models");
-    public string BuiltInModelPath => Path.Combine(ModelsDirectory, OnnxModelProfile.LegacyBuiltInModelFileName);
     public string PretrainedModelPath => Path.Combine(ModelsDirectory, OnnxModelProfile.PretrainedModelName);
     public string RuntimeBaseDirectory => Path.Combine(AppDataDirectory, "runtime");
     public static string CurrentRuntimeIdentifier =>
@@ -56,8 +55,7 @@ public sealed class MelomgStorageOptions
 
     private static string ResolveDefaultAppDataDirectory()
     {
-        var overrideDir = Environment.GetEnvironmentVariable("MELOMG_APP_DATA")
-            ?? Environment.GetEnvironmentVariable("MELOMG_APPDATA");
+        var overrideDir = Environment.GetEnvironmentVariable("MELOMG_APP_DATA");
         return !string.IsNullOrWhiteSpace(overrideDir)
             ? Path.GetFullPath(overrideDir)
             : DefaultUnoverriddenAppDataDirectory;

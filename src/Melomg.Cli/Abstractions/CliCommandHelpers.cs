@@ -12,8 +12,7 @@ internal static class CliCommandHelpers
         string.Equals(Environment.GetEnvironmentVariable("MBY_AGENT"), "1", StringComparison.OrdinalIgnoreCase);
 
     public static string? ResolveEnvAppData() =>
-        Environment.GetEnvironmentVariable("MELOMG_APP_DATA")
-        ?? Environment.GetEnvironmentVariable("MELOMG_APPDATA");
+        Environment.GetEnvironmentVariable("MELOMG_APP_DATA");
 
     public static bool TryParseReorderMode(string raw, out ReorderMode mode)
     {

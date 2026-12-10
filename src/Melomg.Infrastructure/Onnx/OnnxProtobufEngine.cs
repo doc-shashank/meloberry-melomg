@@ -32,9 +32,6 @@ public sealed class OnnxProtobufEngine(MelomgStorageOptions options) : IOnnxMode
         return OnnxProtobufCodec.TryParseOnnxModelProto(fs, fullPath, isBuiltIn: false);
     }
 
-    public Task EnsureBuiltInModelExistsAsync(CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
-
     public IReadOnlyList<OnnxRawDetection> RunLayoutInference(
         float[] tensorChw, int gridW, int gridH, double confidenceThreshold, double iouThreshold)
     {
@@ -151,10 +148,4 @@ public sealed class OnnxProtobufEngine(MelomgStorageOptions options) : IOnnxMode
     }
 
     private static float Sigmoid(float x) => 1f / (1f + MathF.Exp(-x));
-
-    public static byte[] BuildCompactDocLayoutOnnxModel(
-        int inputWidth = OnnxModelProfile.DefaultInputSize,
-        int inputHeight = OnnxModelProfile.DefaultInputSize,
-        int opsetVersion = OnnxModelProfile.DefaultOpsetVersion) =>
-        OnnxProtobufCodec.BuildCompactDocLayoutOnnxModel(inputWidth, inputHeight, opsetVersion);
 }

@@ -78,10 +78,10 @@ public sealed record FigureLabelMask(
 
         (bool ok, style) = raw.Trim().ToLowerInvariant() switch
         {
-            "solid" or "box" or "redact" or "crosshatch" => (true, ObfuscationStyle.Solid),
+            "solid" => (true, ObfuscationStyle.Solid),
             "blur" => (true, ObfuscationStyle.Blur),
-            "pixelate" or "mosaic" => (true, ObfuscationStyle.Pixelate),
-            "whiteout" or "white" or "erase" => (true, ObfuscationStyle.Whiteout),
+            "pixelate" => (true, ObfuscationStyle.Pixelate),
+            "whiteout" => (true, ObfuscationStyle.Whiteout),
             _ => (false, ObfuscationStyle.Solid)
         };
         return ok;

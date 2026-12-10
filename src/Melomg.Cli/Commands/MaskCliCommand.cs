@@ -47,7 +47,7 @@ public sealed class MaskCliCommand : CliCommand
             string sub = pos[1].ToLowerInvariant();
             switch (sub)
             {
-                case "ls" or "list":
+                case "ls":
                     if (pos.Count != 2)
                         return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: mask <figAddr> ls", context.GlobalOptions.Json);
                     return CliCommandHelpers.Finish(context, await listHandler.HandleAsync(new ListFigureMasksQuery(figAddr), context.CancellationToken), v =>
@@ -101,7 +101,7 @@ public sealed class MaskCliCommand : CliCommand
                         context,
                         await autoHandler.HandleAsync(new AutoMaskFigureLabelsCommand(figAddr, match, autoStyle, autoColor), context.CancellationToken),
                         v => $"Auto-masked {v.AddedCount} label(s) on {v.FigureId} (total: {v.TotalMasks}).");
-                case "rm" or "remove":
+                case "rm":
                     if (pos.Count != 3 || !int.TryParse(pos[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int maskIndex))
                         return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: mask <figAddr> rm <maskIndex>", context.GlobalOptions.Json);
                     return CliCommandHelpers.Finish(

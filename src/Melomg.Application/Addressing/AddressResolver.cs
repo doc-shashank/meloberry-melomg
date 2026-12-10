@@ -260,22 +260,7 @@ public sealed partial class AddressResolver(IDocumentWorkspaceRepository reposit
                     string rawNum = parsed.Value!;
                     var (matches, isSubPanel) = doc.FindFiguresByNumber(rawNum, literal: isExplicitLiteral);
                     if (matches.Count == 0)
-                    {
-                        if (!isExplicitLiteral &&
-                            doc.Vocabulary.NumberedCount == 0 &&
-                            int.TryParse(rawNum, NumberStyles.Integer, CultureInfo.InvariantCulture, out int legacyIdx) &&
-                            legacyIdx >= 1 && legacyIdx <= doc.Figures.Count)
-                        {
-                            var fallback = doc.FindFigureByIndex(legacyIdx);
-                            if (fallback is not null)
-                            {
-                                AddUnique(fallback);
-                                break;
-                            }
-                        }
-
                         return FigureErrors.NumberNotFound(rawNum, doc.Vocabulary, doc.Figures.Select(f => f.FigureNumber ?? string.Empty));
-                    }
 
                     if (matches.Count > 1 && !isSubPanel)
                         return FigureErrors.AmbiguousNumber(rawNum, matches.Select(m => $"{doc.Id}#f{m.Index} (p{m.PageNumber})"));

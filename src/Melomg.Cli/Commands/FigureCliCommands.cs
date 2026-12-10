@@ -90,7 +90,7 @@ public sealed class PatchCliCommand : CliCommand
                         case "title": title = val; break;
                         case "caption": caption = val; break;
                         case "label": label = val; break;
-                        case "num": case "number": num = val; break;
+                        case "num": num = val; break;
                         case "category": category = val; break;
                         case "bbox":
                             if (!TryParseBboxString(val, out var parsedBbox))

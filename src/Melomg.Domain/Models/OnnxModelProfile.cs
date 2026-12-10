@@ -17,9 +17,9 @@ public static class ModelRoleHelper
 
         (bool ok, role) = raw.Trim().ToLowerInvariant() switch
         {
-            "layout" or "figure" or "doclayout" => (true, ModelRole.Layout),
-            "segmentation" or "seg" or "sam" or "mobilesam" => (true, ModelRole.Segmentation),
-            "text-det" or "textdet" or "text_det" or "text" or "ocr-det" or "dbnet" => (true, ModelRole.TextDetection),
+            "layout" => (true, ModelRole.Layout),
+            "segmentation" => (true, ModelRole.Segmentation),
+            "text-det" => (true, ModelRole.TextDetection),
             _ => (false, ModelRole.Layout)
         };
         return ok;
@@ -47,7 +47,6 @@ public sealed record ModelSlotProfile(
 public sealed class OnnxModelProfile
 {
     public const string BuiltInModelName = "heuristic-fallback";
-    public const string LegacyBuiltInModelFileName = "melomg_doclayout_v1.onnx";
     public const string PretrainedModelName = "doclayout_yolo_docstructbench_imgsz1024.onnx";
     public const int PretrainedInputSize = 1024;
     public const double DefaultConfidenceThreshold = 0.35;

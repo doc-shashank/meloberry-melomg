@@ -26,7 +26,7 @@ public sealed class RuntimeAndCacheHygieneTests
         try
         {
             var ortPkg = BuildZipArchive(("runtimes/win-x64/native/onnxruntime.dll", BuildFakePeBytes("ORT_MAIN")));
-            var modelBytes = OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel(1024, 1024, 17);
+            var modelBytes = TestOnnxModelBuilder.BuildSyntheticOnnxModel(1024, 1024, 17);
             var handler = new CountingMockDownloadHandler(new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
             {
                 ["https://test.local/ort-cpu.nupkg"] = ortPkg,
@@ -150,7 +150,7 @@ public sealed class RuntimeAndCacheHygieneTests
         try
         {
             var ortPkg = BuildZipArchive(("runtimes/win-x64/native/onnxruntime.dll", BuildFakePeBytes("ORT_MAIN")));
-            var modelBytes = OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel(1024, 1024, 17);
+            var modelBytes = TestOnnxModelBuilder.BuildSyntheticOnnxModel(1024, 1024, 17);
             var handler = new CountingMockDownloadHandler(new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
             {
                 ["https://test.local/ort-cpu.nupkg"] = ortPkg,
@@ -340,7 +340,7 @@ public sealed class RuntimeAndCacheHygieneTests
 
             // 3. Switch active model to a custom ONNX file -> dedup must invalidate heuristic-fallback cache
             var customModelPath = Path.Combine(tempRoot, "custom_layout_imgsz640.onnx");
-            await File.WriteAllBytesAsync(customModelPath, OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel(640, 640, 17));
+            await File.WriteAllBytesAsync(customModelPath, TestOnnxModelBuilder.BuildSyntheticOnnxModel(640, 640, 17));
             var setRes = await setModel.HandleAsync(new SetModelCommand(customModelPath));
             Assert.True(setRes.IsSuccess, setRes.Error?.Description);
 

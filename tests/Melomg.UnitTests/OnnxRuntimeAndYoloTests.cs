@@ -27,7 +27,7 @@ public sealed class OnnxRuntimeAndYoloTests
                 ("runtimes/win-x64/native/onnxruntime_providers_shared.dll", BuildFakePeBytes("ORT_SHARED")));
             byte[] dmlPkg = BuildZipArchive(
                 ("bin/x64-win/DirectML.dll", BuildFakePeBytes("DIRECTML_BIN")));
-            byte[] modelBytes = OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel(1024, 1024, 17);
+            byte[] modelBytes = TestOnnxModelBuilder.BuildSyntheticOnnxModel(1024, 1024, 17);
 
             using var handler = new MockDownloadHandler(new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
             {
@@ -275,7 +275,7 @@ public sealed class OnnxRuntimeAndYoloTests
             // and tampering a DLL flags status as corrupt via SHA-256 + length verification
             byte[] ortPkg = BuildZipArchive(("runtimes/win-x64/native/onnxruntime.dll", BuildFakePeBytes("ORT_MAIN")));
             byte[] dmlPkg = BuildZipArchive(("bin/x64-win/DirectML.dll", BuildFakePeBytes("DIRECTML_BIN")));
-            byte[] goodModel = OnnxProtobufEngine.BuildCompactDocLayoutOnnxModel(1024, 1024, 17);
+            byte[] goodModel = TestOnnxModelBuilder.BuildSyntheticOnnxModel(1024, 1024, 17);
 
             opts.ExpectedDirectMlRuntimeSha256 = Sha256Hex(ortPkg);
             opts.ExpectedCpuRuntimeSha256 = Sha256Hex(ortPkg);

@@ -8,35 +8,6 @@ namespace Melomg.Infrastructure.Persistence;
 
 internal static class SqliteWorkspaceMapper
 {
-    private static readonly (string Name, string Definition)[] MetaOptionalColumns =
-    [
-        ("WorkspaceMode", "TEXT NOT NULL DEFAULT 'standard'"),
-        ("RetainDatabase", "INTEGER NOT NULL DEFAULT 0"),
-        ("VocabPrimaryPrefix", "TEXT NULL"),
-        ("VocabPrefixesJson", "TEXT NULL"),
-        ("VocabNumberingStyle", "TEXT NOT NULL DEFAULT 'none'"),
-        ("SourceCanonicalPath", "TEXT NULL"),
-        ("SourceSha256", "TEXT NULL"),
-        ("SourceFileSizeBytes", "INTEGER NULL"),
-        ("SourceLastWriteTimeUtc", "TEXT NULL")
-    ];
-
-    private static readonly (string Name, string Definition)[] FigureOptionalColumns =
-    [
-        ("CaptionBboxX", "REAL NULL"),
-        ("CaptionBboxY", "REAL NULL"),
-        ("CaptionBboxW", "REAL NULL"),
-        ("CaptionBboxH", "REAL NULL"),
-        ("VocabPrefix", "TEXT NULL"),
-        ("FigureNumber", "TEXT NULL"),
-        ("NormalizedNumber", "TEXT NULL")
-    ];
-
-    private static readonly (string Name, string Definition)[] MaskOptionalColumns =
-    [
-        ("PolygonJson", "TEXT NULL")
-    ];
-
     internal static SqliteConnection OpenWorkspaceConnection(string dbPath) =>
         new(new SqliteConnectionStringBuilder
         {
@@ -90,15 +61,6 @@ internal static class SqliteWorkspaceMapper
             );
             """,
             cancellationToken);
-
-        await EnsureColumnsAsyncCompat(conn, cancellationToken);
-    }
-
-    internal static async Task EnsureColumnsAsyncCompat(SqliteConnection conn, CancellationToken cancellationToken)
-    {
-        await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentMeta", MetaOptionalColumns, cancellationToken);
-        await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentFigures", FigureOptionalColumns, cancellationToken);
-        await SqliteModelSettingsRepository.EnsureColumnsAsync(conn, "DocumentFigureMasks", MaskOptionalColumns, cancellationToken);
     }
 
     internal static async Task WriteDocumentAsync(
@@ -207,37 +169,7 @@ internal static class SqliteWorkspaceMapper
             }
             if (!tables.Contains("DocumentMeta")) return null;
 
-            var metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
-            var figCols = tables.Contains("DocumentFigures")
-                ? await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken)
-                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            var maskCols = tables.Contains("DocumentFigureMasks")
-                ? await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigureMasks", cancellationToken)
-                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            bool missingMeta = MetaOptionalColumns.Any(c => !metaCols.Contains(c.Name));
-            bool missingFig = tables.Contains("DocumentFigures") && FigureOptionalColumns.Any(c => !figCols.Contains(c.Name));
-            bool missingMask = tables.Contains("DocumentFigureMasks") && MaskOptionalColumns.Any(c => !maskCols.Contains(c.Name));
-
-            if (missingMeta || missingFig || missingMask)
-            {
-                try
-                {
-                    await EnsureColumnsAsyncCompat(conn, cancellationToken);
-                    metaCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentMeta", cancellationToken);
-                    if (tables.Contains("DocumentFigures"))
-                        figCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigures", cancellationToken);
-                    if (tables.Contains("DocumentFigureMasks"))
-                        maskCols = await SqliteModelSettingsRepository.GetTableColumnsAsync(conn, "DocumentFigureMasks", cancellationToken);
-                }
-                catch (SqliteException)
-                {
-                    // Read-only SQLite database: proceed using the existing schema columns without ALTER TABLE.
-                }
-            }
-
-            return await LoadDocumentFromOpenConnectionAsync(conn, storageDirectory, tables, metaCols, figCols, cancellationToken);
+            return await LoadDocumentFromOpenConnectionAsync(conn, storageDirectory, tables, cancellationToken);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -249,8 +181,6 @@ internal static class SqliteWorkspaceMapper
         SqliteConnection conn,
         string storageDirectory,
         HashSet<string> tables,
-        HashSet<string> metaCols,
-        HashSet<string> figCols,
         CancellationToken cancellationToken)
     {
         string id, title, sourcePdf, storedPdf, sha256, modelName;
@@ -264,21 +194,19 @@ internal static class SqliteWorkspaceMapper
         long? sourceFileSizeBytes = null;
         DateTimeOffset? sourceLastWriteTimeUtc = null;
 
-        static string ColExpr(HashSet<string> cols, string colName) => cols.Contains(colName) ? colName : "NULL";
-
         await using (var metaCmd = conn.CreateCommand())
         {
             metaCmd.CommandText =
-                $"""
+                """
                 SELECT Id, Title, SourcePdfPath, StoredPdfPath, Sha256Hash, ModelName, ConfidenceThreshold, IngestedAtUtc,
-                       {ColExpr(metaCols, "WorkspaceMode")},
-                       {ColExpr(metaCols, "RetainDatabase")},
-                       {ColExpr(metaCols, "VocabPrimaryPrefix")},
-                       {ColExpr(metaCols, "VocabPrefixesJson")},
-                       {ColExpr(metaCols, "SourceCanonicalPath")},
-                       {ColExpr(metaCols, "SourceSha256")},
-                       {ColExpr(metaCols, "SourceFileSizeBytes")},
-                       {ColExpr(metaCols, "SourceLastWriteTimeUtc")}
+                       WorkspaceMode,
+                       RetainDatabase,
+                       VocabPrimaryPrefix,
+                       VocabPrefixesJson,
+                       SourceCanonicalPath,
+                       SourceSha256,
+                       SourceFileSizeBytes,
+                       SourceLastWriteTimeUtc
                 FROM DocumentMeta LIMIT 1;
                 """;
             await using var reader = await metaCmd.ExecuteReaderAsync(cancellationToken);
@@ -291,8 +219,7 @@ internal static class SqliteWorkspaceMapper
             if (!File.Exists(storedPdf))
             {
                 string localNamedPdf = Path.Combine(storageDirectory, Path.GetFileName(storedPdf));
-                string localPdf = Path.Combine(storageDirectory, "source.pdf");
-                storedPdf = File.Exists(localNamedPdf) ? localNamedPdf : (File.Exists(localPdf) ? localPdf : storedPdf);
+                storedPdf = File.Exists(localNamedPdf) ? localNamedPdf : storedPdf;
             }
             sha256 = reader.GetString(4);
             modelName = reader.GetString(5);
@@ -342,7 +269,7 @@ internal static class SqliteWorkspaceMapper
         if (tables.Contains("DocumentFigureMasks"))
         {
             await using var masksCmd = conn.CreateCommand();
-            masksCmd.CommandText = "SELECT FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex FROM DocumentFigureMasks ORDER BY FigureId ASC, MaskIndex ASC;";
+            masksCmd.CommandText = "SELECT FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex, PolygonJson FROM DocumentFigureMasks ORDER BY FigureId ASC, MaskIndex ASC;";
             await using var reader = await masksCmd.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -352,7 +279,7 @@ internal static class SqliteWorkspaceMapper
 
                 FigureLabelMask.TryParseStyle(reader.GetString(7), out var style);
                 PolygonRegion? polygon = null;
-                if (reader.FieldCount > 9 && !reader.IsDBNull(9))
+                if (!reader.IsDBNull(9))
                 {
                     try
                     {
@@ -377,24 +304,24 @@ internal static class SqliteWorkspaceMapper
         {
             await using var figsCmd = conn.CreateCommand();
             figsCmd.CommandText =
-                $"""
+                """
                 SELECT Id, SortIndex, PageNumber, PageFigureIndex, Category, BboxX, BboxY, BboxW, BboxH,
                        Confidence, Caption, Label, Source, LastExtractedPath,
-                       {ColExpr(figCols, "CaptionBboxX")},
-                       {ColExpr(figCols, "CaptionBboxY")},
-                       {ColExpr(figCols, "CaptionBboxW")},
-                       {ColExpr(figCols, "CaptionBboxH")},
-                       {ColExpr(figCols, "VocabPrefix")},
-                       {ColExpr(figCols, "FigureNumber")},
-                       {ColExpr(figCols, "NormalizedNumber")}
+                       CaptionBboxX,
+                       CaptionBboxY,
+                       CaptionBboxW,
+                       CaptionBboxH,
+                       VocabPrefix,
+                       FigureNumber,
+                       NormalizedNumber
                 FROM DocumentFigures ORDER BY SortIndex ASC;
                 """;
             await using var reader = await figsCmd.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
-                // Skip legacy non-image/diagram rows (e.g., table, formula) structurally
-                if (!DocumentFigure.TryParseCategory(reader.GetString(4), out var category))
-                    continue;
+                string rawCat = reader.GetString(4);
+                if (!DocumentFigure.TryParseCategory(rawCat, out var category))
+                    throw new InvalidDataException($"Unsupported figure category '{rawCat}' in workspace database.");
 
                 string figId = reader.GetString(0);
                 DocumentFigure.TryParseDetectionSource(reader.GetString(12), out var source);

@@ -200,10 +200,11 @@ public sealed class DomainAndOrderingTests
     }
 
     [Fact]
-    public void ExtractionOptions_SupportsLiteralsGlobsAndRegex_GuardsReDoS_And_AcceptsCrosshatchAlias()
+    public void ExtractionOptions_SupportsLiteralsGlobsAndRegex_GuardsReDoS_And_AcceptsCanonicalStyle()
     {
-        Assert.True(FigureLabelMask.TryParseStyle("crosshatch", out var style));
+        Assert.True(FigureLabelMask.TryParseStyle("solid", out var style));
         Assert.Equal(ObfuscationStyle.Solid, style);
+        Assert.False(FigureLabelMask.TryParseStyle("crosshatch", out _));
 
         var patterns = ExtractionOptions.ParsePatterns(@"Neutrophil,Endothelial*,^(Fig|Table)\.\s*\d{1,3}$");
         Assert.Equal(3, patterns.Count);
