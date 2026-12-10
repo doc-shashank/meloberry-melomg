@@ -121,8 +121,6 @@ internal static class RuntimePackageDownloader
         return magic is 0xFEEDFACEu or 0xCEFAEDFEu or 0xFEEDFACFu or 0xCFFAEDFEu or 0xCAFEBABEu or 0xBEBAFECA;
     }
 
-    internal static bool HasPeMagic(string filePath) => HasNativeBinaryMagic(filePath);
-
     internal static string ComputeSha256Hex(string filePath)
     {
         using var fs = File.OpenRead(filePath);

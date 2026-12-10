@@ -147,15 +147,7 @@ public sealed class ConfigCliCommand : CliCommand
                 string key = rawPair[..eq].Trim().ToLowerInvariant().Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
                 string val = rawPair[(eq + 1)..].Trim();
 
-                static bool TryParseBool(string s, out bool b)
-                {
-                    if (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1" || s.Equals("yes", StringComparison.OrdinalIgnoreCase) || s.Equals("on", StringComparison.OrdinalIgnoreCase))
-                    { b = true; return true; }
-                    if (s.Equals("false", StringComparison.OrdinalIgnoreCase) || s == "0" || s.Equals("no", StringComparison.OrdinalIgnoreCase) || s.Equals("off", StringComparison.OrdinalIgnoreCase))
-                    { b = false; return true; }
-                    b = false;
-                    return false;
-                }
+                static bool TryParseBool(string s, out bool b) => bool.TryParse(s, out b);
 
                 switch (key)
                 {
@@ -165,37 +157,37 @@ public sealed class ConfigCliCommand : CliCommand
                             return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", $"Invalid dpi '{val}'.", context.GlobalOptions.Json);
                         dpi = d; break;
                     case "quality": quality = val; break;
-                    case "padding" or "paddingpx":
+                    case "paddingpx":
                         if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int p))
-                            return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", $"Invalid padding '{val}'.", context.GlobalOptions.Json);
+                            return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", $"Invalid paddingPx '{val}'.", context.GlobalOptions.Json);
                         padding = p; break;
-                    case "naming" or "namingmode": naming = val; break;
+                    case "namingmode": naming = val; break;
                     case "includecaption":
                         if (!TryParseBool(val, out bool ic)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for includeCaption.", context.GlobalOptions.Json);
                         includeCaption = ic; break;
-                    case "includemetadata" or "meta":
+                    case "includemetadata":
                         if (!TryParseBool(val, out bool im)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for includeMetadata.", context.GlobalOptions.Json);
                         includeMetadata = im; break;
-                    case "emitmanifest" or "manifest":
+                    case "emitmanifest":
                         if (!TryParseBool(val, out bool em)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for emitManifest.", context.GlobalOptions.Json);
                         emitManifest = em; break;
                     case "tightbounds":
                         if (!TryParseBool(val, out bool tb)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for tightBounds.", context.GlobalOptions.Json);
                         tightBounds = tb; break;
-                    case "extractcontour" or "contour":
+                    case "extractcontour":
                         if (!TryParseBool(val, out bool ec)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for extractContour.", context.GlobalOptions.Json);
                         extractContour = ec; break;
                     case "maskstyle": maskStyle = val; break;
-                    case "maskcolor" or "maskcolorhex": maskColor = val; break;
+                    case "maskcolorhex": maskColor = val; break;
                     case "maskmode": maskMode = val; break;
-                    case "preferpolygonmasks" or "preferpolygons":
+                    case "preferpolygonmasks":
                         if (!TryParseBool(val, out bool pp)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for preferPolygonMasks.", context.GlobalOptions.Json);
                         preferPolygon = pp; break;
-                    case "defaultprovider" or "provider": provider = val; break;
-                    case "autoinstallruntime" or "autoinstall":
+                    case "defaultprovider": provider = val; break;
+                    case "autoinstallruntime":
                         if (!TryParseBool(val, out bool ai)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for autoInstallRuntime.", context.GlobalOptions.Json);
                         autoInstall = ai; break;
-                    case "offlinebydefault" or "offline":
+                    case "offlinebydefault":
                         if (!TryParseBool(val, out bool off)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for offlineByDefault.", context.GlobalOptions.Json);
                         offline = off; break;
                     case "textformat": textFormat = val; break;

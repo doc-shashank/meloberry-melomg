@@ -8,7 +8,7 @@
 | :--- | :--- | :--- |
 | `Melomg.Domain` | None | `PdfDocument`, `DocumentFigure` (`FigureCategory`: `Figure \| Diagram \| Chart` ONLY), `DocumentVocabulary`, `FigureNumberNormalizer`, `FigureQueryParser`, `FigureLabelMask`, `BoundingBox`, domain errors |
 | `Melomg.Application` | `Melomg.Domain`, `Microsoft.Extensions.DependencyInjection.Abstractions` | `AddressResolver` (`#`-addressing), `IngestPdfHandler`, `GetTargetHandler`, `ExtractFiguresHandler` (including temp-isolated one-shot PDF mode), `PatchTargetHandler`, mask/lint/runtime handlers |
-| `Melomg.Infrastructure` | `Melomg.Application`, `Microsoft.Data.Sqlite`, `Microsoft.ML.OnnxRuntime.Managed` | SQLite persistence, WinRT PDF crop renderer (`WindowsPdfPageRenderer`), `HybridOnnxPdfIngestionEngine`, `NativeOnnxRuntimeSessionHost`, PNG/JPEG encoders, `.melomg_id_clock` |
+| `Melomg.Infrastructure` | `Melomg.Application`, `Microsoft.Data.Sqlite`, `Microsoft.ML.OnnxRuntime.Managed`, `PDFiumCore` | SQLite persistence, PDFiumCore PDF crop renderer (`PdfiumPageRenderer`), `HybridOnnxPdfIngestionEngine`, `NativeOnnxRuntimeSessionHost`, PNG/JPEG encoders, `.melomg_id_clock` |
 | `Melomg.Cli` | `Melomg.Application`, `Melomg.Infrastructure` (composition root only) | Stateless verb-first CLI commands (`prime`, `spec`, `ingest`, `get`, `ls`, `extract`, `patch`, `add`, `mask`, `render`, `rm`, `check`, `batch`, `model`, `runtime`, `version`), source-generated minified `MelomgCliJsonContext` |
 
 Enforced by `Melomg.ArchitectureTests`: `Domain` has zero dependencies and strictly allows only image/diagram categories (`Figure`, `Diagram`, `Chart`); `Application` has zero Infrastructure/CLI/SQLite/Console references; CLI commands never touch `System.Console`, `Sqlite`, or `Melomg.Infrastructure` directly.

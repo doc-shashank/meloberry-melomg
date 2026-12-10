@@ -164,7 +164,7 @@ public sealed class FigureQueryParserAndDedupTests
 
             var storageOpts = new MelomgStorageOptions { AppDataDirectory = appData };
             var workingDir = new WorkingDirectoryProvider();
-            var settingsRepo = new SqliteModelSettingsRepository(storageOpts, new OnnxProtobufEngine(storageOpts));
+            var settingsRepo = new SqliteModelSettingsRepository(storageOpts, new OnnxProtobufEngine());
             var wsRepo = new SqliteDocumentWorkspaceRepository(settingsRepo, workingDir);
 
             string originalSha = "1111111111111111111111111111111111111111111111111111111111111111";

@@ -21,7 +21,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var engine = new OnnxProtobufEngine(opts);
+            var engine = new OnnxProtobufEngine();
 
             var builtIn = await engine.GetBuiltInDefaultProfileAsync();
             Assert.True(builtIn.IsBuiltIn);
@@ -56,7 +56,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
@@ -171,7 +171,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
@@ -260,7 +260,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
@@ -561,7 +561,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PngJpegFigureExtractor(renderer, pdfEngine);
@@ -709,7 +709,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var pdfEngine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
 
@@ -916,7 +916,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rt = new OnnxRuntimeManager(opts, onnx, sessionHost);
@@ -1140,7 +1140,7 @@ public sealed class OnnxAndPdfIngestionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var profile = await onnx.GetBuiltInDefaultProfileAsync();
 
             // 1. Cancellation after OpenSessionAsync (during runtimeManager.GetStatusAsync / scene parse) must dispose renderSession

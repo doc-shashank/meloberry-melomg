@@ -52,7 +52,7 @@ public sealed class OnnxRuntimeAndYoloTests
                 HttpMessageHandlerOverride = handler
             };
 
-            var onnxEngine = new OnnxProtobufEngine(opts);
+            var onnxEngine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rtManager = new OnnxRuntimeManager(opts, onnxEngine, sessionHost);
             var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
@@ -131,7 +131,7 @@ public sealed class OnnxRuntimeAndYoloTests
                 HttpMessageHandlerOverride = failingHandler
             };
 
-            var onnxEngine = new OnnxProtobufEngine(opts);
+            var onnxEngine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rtManager = new OnnxRuntimeManager(opts, onnxEngine, sessionHost);
             var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
@@ -288,7 +288,7 @@ public sealed class OnnxRuntimeAndYoloTests
                 ["https://test.local/ort-cpu.nupkg"] = ortPkg,
                 ["https://test.local/dml-redist.nupkg"] = dmlPkg
             });
-            var onnxEngine = new OnnxProtobufEngine(opts);
+            var onnxEngine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rtFail = new OnnxRuntimeManager(opts, onnxEngine, sessionHost);
             var failInstall = await rtFail.InstallAsync(new OnnxRuntimeInstallRequest("cpu", IncludeModel: true));
@@ -419,7 +419,7 @@ public sealed class OnnxRuntimeAndYoloTests
                 """{"provider":"cpu","version":"../../escape","files":[{"fileName":"../evil.dll","sizeBytes":10,"sha256":"00"}]}""");
 
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
-            var rtManager = new OnnxRuntimeManager(opts, new OnnxProtobufEngine(opts), sessionHost);
+            var rtManager = new OnnxRuntimeManager(opts, new OnnxProtobufEngine(), sessionHost);
 
             var status = await rtManager.GetStatusAsync();
             Assert.True(File.Exists(victimFile));
@@ -492,7 +492,7 @@ public sealed class OnnxRuntimeAndYoloTests
                     ["https://test.local/ort-cpu.nupkg"] = ortPkg
                 })
             };
-            var onnxEngine = new OnnxProtobufEngine(unpinnedOpts);
+            var onnxEngine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rtManager = new OnnxRuntimeManager(unpinnedOpts, onnxEngine, sessionHost);
             var unpinnedRes = await rtManager.InstallAsync(new OnnxRuntimeInstallRequest("cpu", IncludeModel: false));

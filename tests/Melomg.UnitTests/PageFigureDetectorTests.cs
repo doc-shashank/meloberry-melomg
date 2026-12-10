@@ -12,7 +12,7 @@ public sealed class PageFigureDetectorTests
     [Fact]
     public void DetectFiguresOnPage_HonorsConfiguredIouThresholdBelow045_DuringNms()
     {
-        var onnx = new OnnxProtobufEngine(new MelomgStorageOptions());
+        var onnx = new OnnxProtobufEngine();
         var scene = new ParsedPageScene(
             new PdfPageInfo(1, 600, 800, 0),
             ImagePlacements: [],

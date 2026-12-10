@@ -366,7 +366,7 @@ public sealed class BatchStepExecutor(
         var ct = context.CancellationToken;
         switch (actionRes.Value.Trim().ToLowerInvariant())
         {
-            case "ls" or "list":
+            case "ls":
                 var lsRes = await listMasksHandler.HandleAsync(new ListFigureMasksQuery(addrRes.Value!), ct);
                 return lsRes.IsSuccess ? Result<string?>.Success(lsRes.Value.FigureId) : lsRes.Error!;
             case "add":
@@ -409,7 +409,7 @@ public sealed class BatchStepExecutor(
                     new AutoMaskFigureLabelsCommand(addrRes.Value!, matchRes.Value, styleRes.Value, colorRes.Value), ct);
                 return autoRes.IsSuccess ? Result<string?>.Success(autoRes.Value.FigureId) : autoRes.Error!;
             }
-            case "rm" or "remove":
+            case "rm":
             {
                 var mIdxRes = BatchJsonReader.ReadOptionalInt(elem, "index", stepPath);
                 if (!mIdxRes.IsSuccess) return mIdxRes.Error!;

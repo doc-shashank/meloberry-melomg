@@ -14,7 +14,7 @@ public sealed class CommandDispatcher(
         "--format", "--dpi", "--quality", "--padding",
         "--mask-match", "--mask-style", "--mask-color", "--naming",
         "--set", "--move", "--caption", "--label", "--num", "--index",
-        "--match", "--style", "--color", "--polygon", "--role", "--port", "--cli-prefix"
+        "--match", "--style", "--color", "--polygon", "--role", "--port"
     };
 
     internal static readonly HashSet<string> BooleanFlagOptions = new(StringComparer.OrdinalIgnoreCase)

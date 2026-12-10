@@ -186,7 +186,7 @@ public sealed class NewCapabilitiesAndFixesTests
                 secondFontDict: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"));
 
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var engine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
             var extractor = new PdfTextStructureExtractor(engine);
@@ -218,7 +218,7 @@ public sealed class NewCapabilitiesAndFixesTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = tempRoot };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var repo = new SqliteModelSettingsRepository(opts, onnx);
 
             var def = await repo.GetDefaultsAsync();

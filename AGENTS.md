@@ -8,7 +8,7 @@
 4. **Always Follow Clean Architecture for C#:** Strictly maintain the 4-layer Clean Architecture dependency rules enforced by `Melomg.ArchitectureTests`:
    - **`Melomg.Domain`** has **zero** project or third-party NuGet dependencies, zero `System.Console` usage, and encapsulates entities (`PdfDocument`, `DocumentFigure`, `OnnxModelProfile`) with private constructors and non-public property setters.
    - **`Melomg.Application`** depends **only** on `Melomg.Domain` and `Microsoft.Extensions.DependencyInjection.Abstractions` (never Infrastructure, CLI, SQLite, ONNX Runtime, WinRT, or `System.Console`).
-   - **`Melomg.Infrastructure`** implements Application port interfaces (`Melomg.Application.Abstractions`) and owns SQLite persistence, WinRT PDF rendering, ONNX Runtime, image encoding, and filesystem I/O.
+   - **`Melomg.Infrastructure`** implements Application port interfaces (`Melomg.Application.Abstractions`) and owns SQLite persistence, PDFiumCore PDF rendering, ONNX Runtime, image encoding, and filesystem I/O.
    - **`Melomg.Cli`** depends on `Melomg.Application` (and `Melomg.Infrastructure` **only** in the composition root `Hosting/CliApplicationRunner.cs`). Command classes in `Melomg.Cli.Commands` must never directly reference `Melomg.Infrastructure`, `Microsoft.Data.Sqlite`, `Microsoft.ML.OnnxRuntime`, or `System.Console` (always write through `IConsole`).
 5. **Always Prompt for Git Commit & Push:** After completing and verifying a plan, always ask the user whether they would like to `git commit` and/or `git push` the changes.
 
@@ -116,8 +116,8 @@ melomg/
 │   │   │   ├── PdfSceneModels.cs
 │   │   │   ├── PdfTextStructureExtractor.cs
 │   │   │   ├── PdfToUnicodeDecoder.cs
-│   │   │   ├── VisualBoxRefiner.cs
-│   │   │   └── WindowsPdfPageRenderer.cs
+│   │   │   ├── PdfiumPageRenderer.cs
+│   │   │   └── VisualBoxRefiner.cs
 │   │   ├── Persistence/
 │   │   │   ├── DocumentCacheStore.cs
 │   │   │   ├── FileSystemQaOverlayStore.cs
@@ -241,7 +241,7 @@ melomg/
 * **`Pdf/HybridOnnxPdfIngestionEngine.cs` & `PdfSceneModels.cs`**: Hybrid PDF ingestion orchestrator (`_sceneCache`, `ComputeSourcePdfIdentityAsync`, `AnalyzePdfAsync`, `DetectLabelsInRegionAsync`) and extracted PDF scene geometry models (`ParsedPageScene`, `ParsedTextSpan`, `ParsedVectorShape`, `ParsedImagePlacement`, `ParsedPdfFormXObject`, `ParsedPageResources`, `PageCaptionAnchor`).
 * **`Pdf/PdfObjectScanner.cs`, `PdfToUnicodeDecoder.cs`, `PdfContentStreamParser.cs`**: Low-level PDF indirect object and `ObjStm` scanner (Flate/PNG predictors, `/MediaBox`/`/CropBox` normalization, page tree/rotation resolution), ToUnicode CMap and hex/CID string decoder, and content-stream interpreter (`q`/`Q` state stack, text/CTM matrices, inline images, Form XObjects).
 * **`Pdf/VisualBoxRefiner.cs`, `CaptionAnchorMatcher.cs`, `PageFigureDetector.cs`**: Rendered visual feature augmentation (`IsUniformShadedProseBox`, running header/footer trimming, caption-barriered label expansion, visual ink edge snapping), two-pass caption anchor extraction/assignment, and multi-signal page figure detector (candidate clustering, IoU NMS fusion, contained sub-figure preservation, and reading-order sorting).
-* **`Pdf/WindowsPdfPageRenderer.cs`**: WinRT `Windows.Data.Pdf` full-page and region crop renderer operating on in-memory streams (zero file locks) with an internal `BmpRgbDecoder`.
+* **`Pdf/PdfiumPageRenderer.cs`**: Cross-platform `PDFiumCore` full-page and region crop renderer operating on in-memory streams (zero file locks).
 * **`Extraction/PngJpegFigureExtractor.cs` & `Extraction/Encoders/` (`PngRgbEncoder.cs`, `JpegBaselineEncoder.cs`)**: Implements `IFigureImageExtractor` and `IPageSnapshotExporter`—renders crops/pages, applies saved and auto-detected masks, writes collision-safe filenames, `.meta.json` sidecars, and `manifest.json`, validates PNG/JPEG magic bytes, and delegates encoding to pure-managed `PngRgbEncoder` and `JpegBaselineEncoder`.
 * **`Extraction/ImageObfuscator.cs`, `OverlayDrawer.cs`, `RgbCanvasPrimitives.cs`**: RGB pixel-buffer utilities for solid/whiteout/3-pass box-blur/pixelate redaction, QA bounding-box/badge/caption/mask overlays, and shared crop-bounds and line/rectangle drawing primitives.
 * **`Onnx/NativeOnnxRuntimeSessionHost.cs` & `Onnx/YoloLayoutDecoder.cs`**: Dynamic Win32 DLL loading (`AddDllDirectory` + `NativeLibrary.SetDllImportResolver`) for AppData-hosted DirectML/CPU ONNX Runtime, thread-safe cached `InferenceSession` management, letterbox NCHW preprocessing, and allowlist-only YOLOv5/v8/v10 decoding (`YoloLayoutDecoder`).
@@ -258,7 +258,7 @@ melomg/
 * **`Hosting/CliApplicationRunner.cs`**: Composition root (`CliServiceRegistration.AddCli`, `BuildServiceProvider`, `ExecuteAsync`) resolving `--app-data` / `MELOMG_APP_DATA` and wiring Application, Infrastructure, and all 16 CLI commands.
 * **`Parsing/CommandDispatcher.cs`**: Option allowlists (`ValueOptions`, `BooleanFlagOptions`), argument parsing (`-o`/`-v`/`-h`/`--`/`--json`/`--silent`), per-command `AllowedOptions` enforcement, help rendering, and scoped handler dispatch.
 * **`Abstractions/CliAbstractions.cs`, `CliCommandHelpers.cs`, `MelomgCliJsonContext.cs`**: `IConsole` (`SystemConsole`), `CliCommand`/`CommandDescriptor`/`ICommandHandler`, exit codes (`0`–`4`), shared parsing/output/patch-property helpers, and trim-safe source-generated JSON envelope serialization (`MelomgCliJsonContext`).
-* **`Commands/PrimeAndSpecCliCommands.cs`**: `prime` (grammar card + `--format agents-md [--cli-prefix <cmd>]`), `spec`, and `version` (with `capabilities` array) discovery commands.
+* **`Commands/PrimeAndSpecCliCommands.cs`**: `prime` (grammar card + `--format agents-md`), `spec`, and `version` (with `capabilities` array) discovery commands.
 * **`Commands/DocumentCliCommands.cs`**: `ingest`, `get`, `ls`, and `rm` workspace management commands.
 * **`Commands/FigureCliCommands.cs` & `Commands/MaskCliCommand.cs`**: `patch`, `add`, and `mask` figure editing and redaction commands.
 * **`Commands/ExtractAndRenderCliCommands.cs`**: `extract` and `render` figure cropping and QA page-rendering commands.

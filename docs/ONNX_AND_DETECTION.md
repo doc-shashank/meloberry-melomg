@@ -16,12 +16,12 @@ Native runtime libraries (`onnxruntime.dll`, `onnxruntime_providers_shared.dll`,
 ```mermaid
 flowchart LR
     PDF["PDF Page"] --> Scan["Two-Pass Vocab & Caption Scan (Rejects prose refs & Table/Box/Eq captions)"]
-    PDF --> Render["WindowsPdfPageRenderer"]
+    PDF --> Render["PdfiumPageRenderer"]
     Render --> ORT["ONNX Runtime / Managed Fallback"]
     ORT --> Allow["Strict Allowlist: figure | diagram | chart ONLY"]
     Allow --> Filter["Drop Gridded/Booktabs Tables & Shaded/Bordered Prose Boxes"]
     Scan --> Filter
-    Filter --> Crop["Crop-Only PNG/JPG Export (Windows.Data.Pdf)"]
+    Filter --> Crop["Crop-Only PNG/JPG Export (PDFiumCore)"]
 ```
 
 - **Class Index Preservation**: `DocStructBenchClasses` indices are preserved intact during YOLO decoding so model `classId` mappings never shift; `ClassifyAndCollect` filters strictly on an allowlist (`figure`, `diagram`, `chart` and their captions) and drops `table`, `table_caption`, `isolate_formula`, `formula_caption`, `title`, `plain text`, `abandon`, and unknown classes.

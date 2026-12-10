@@ -149,7 +149,6 @@ public sealed class DomainAndOrderingTests
             ("medium", null, 78, 150),
             ("high", null, 92, 240),
             ("max", null, 100, 300),
-            ("ultra", null, 100, 300),
             ("high", 180, 92, 180)
         })
         {

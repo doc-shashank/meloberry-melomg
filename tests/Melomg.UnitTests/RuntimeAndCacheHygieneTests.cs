@@ -46,7 +46,7 @@ public sealed class RuntimeAndCacheHygieneTests
                 HttpMessageHandlerOverride = handler
             };
 
-            var engine = new OnnxProtobufEngine(opts);
+            var engine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var mgr = new OnnxRuntimeManager(opts, engine, sessionHost);
 
@@ -94,7 +94,7 @@ public sealed class RuntimeAndCacheHygieneTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var wd = new WorkingDirectoryProvider();
-            var onnxEngine = new OnnxProtobufEngine(opts);
+            var onnxEngine = new OnnxProtobufEngine();
             var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
             var qaStore = new FileSystemQaOverlayStore();
             var repo = new SqliteDocumentWorkspaceRepository(settingsRepo, wd, qaStore);
@@ -170,7 +170,7 @@ public sealed class RuntimeAndCacheHygieneTests
                 HttpMessageHandlerOverride = handler
             };
 
-            var engine = new OnnxProtobufEngine(opts);
+            var engine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var mgr = new OnnxRuntimeManager(opts, engine, sessionHost);
 
@@ -246,7 +246,7 @@ public sealed class RuntimeAndCacheHygieneTests
 
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var wd = new WorkingDirectoryProvider();
-            var onnxEngine = new OnnxProtobufEngine(opts);
+            var onnxEngine = new OnnxProtobufEngine();
             var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
             var qaStore = new FileSystemQaOverlayStore();
             var repo = new SqliteDocumentWorkspaceRepository(settingsRepo, wd, qaStore);

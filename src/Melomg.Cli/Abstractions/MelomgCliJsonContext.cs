@@ -63,10 +63,6 @@ internal sealed record PatchJsonInput(
 
 internal sealed record AddFigureJsonInput(
     int? Page = null,
-    double? X = null,
-    double? Y = null,
-    double? Width = null,
-    double? Height = null,
     double[]? Bbox = null,
     string? Category = null,
     string? Caption = null,

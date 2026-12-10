@@ -146,7 +146,6 @@ public sealed class MelomgDefaultsProfile
         if (!string.IsNullOrWhiteSpace(format))
         {
             nextFormat = format.Trim().ToLowerInvariant();
-            if (nextFormat == "jpeg") nextFormat = "jpg";
             if (nextFormat is not ("png" or "jpg"))
                 return FigureErrors.InvalidFormat(format);
         }
@@ -193,8 +192,8 @@ public sealed class MelomgDefaultsProfile
         if (!string.IsNullOrWhiteSpace(maskMode))
         {
             var m = maskMode.Trim().ToLowerInvariant();
-            if (m is "apply" or "bake" or "redact") nextMaskMode = MaskOutputMode.Apply;
-            else if (m is "metadata-only" or "metadataonly" or "detect-only" or "metadata") nextMaskMode = MaskOutputMode.MetadataOnly;
+            if (m == "apply") nextMaskMode = MaskOutputMode.Apply;
+            else if (m == "metadata-only") nextMaskMode = MaskOutputMode.MetadataOnly;
             else return new Error("Config.InvalidMaskMode", $"Mask mode '{maskMode}' must be 'apply' or 'metadata-only'.", ErrorType.Validation);
         }
 
@@ -210,7 +209,6 @@ public sealed class MelomgDefaultsProfile
         if (!string.IsNullOrWhiteSpace(textFormat))
         {
             nextTextFormat = textFormat.Trim().ToLowerInvariant();
-            if (nextTextFormat == "md") nextTextFormat = "markdown";
             if (nextTextFormat is not ("markdown" or "json"))
                 return new Error("Text.InvalidFormat", $"Text format '{textFormat}' must be 'markdown' or 'json'.", ErrorType.Validation);
         }

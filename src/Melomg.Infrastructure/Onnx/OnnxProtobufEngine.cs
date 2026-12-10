@@ -12,7 +12,7 @@ public sealed record OnnxRawDetection(
 /// <summary>
 /// Pure-.NET ONNX protobuf binary inspector, built-in model provider, and tensor layout detector.
 /// </summary>
-public sealed class OnnxProtobufEngine(MelomgStorageOptions options) : IOnnxModelInspector
+public sealed class OnnxProtobufEngine : IOnnxModelInspector
 {
     public Task<OnnxModelProfile> GetBuiltInDefaultProfileAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(OnnxModelProfile.CreateDefault());
@@ -28,7 +28,6 @@ public sealed class OnnxProtobufEngine(MelomgStorageOptions options) : IOnnxMode
         if (fs.Length < 12)
             return ModelErrors.InvalidModelFormat(fullPath, "File is too small to be a valid ONNX protobuf model.");
 
-        _ = options;
         return OnnxProtobufCodec.TryParseOnnxModelProto(fs, fullPath, isBuiltIn: false);
     }
 

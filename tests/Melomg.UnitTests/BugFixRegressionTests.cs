@@ -31,7 +31,7 @@ public sealed class BugFixRegressionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var engine = new OnnxProtobufEngine(opts);
+            var engine = new OnnxProtobufEngine();
 
             // Bug 1 + Bug 39: dynamic dims (0/symbolic) & no metadata_props -> EmbeddedClasses == null, imgsz1024 inferred
             var dynPath = Path.Combine(tempRoot, "custom_doclayout_imgsz1024.onnx");
@@ -279,7 +279,7 @@ public sealed class BugFixRegressionTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var engine = new HybridOnnxPdfIngestionEngine(onnx, new PdfiumPageRenderer());
             var profile = await onnx.GetBuiltInDefaultProfileAsync();
 

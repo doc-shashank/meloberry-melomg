@@ -40,7 +40,7 @@ public sealed class Phase36ContractTests
     }
 
     [Fact]
-    public async Task PrimeAgentsMd_ReturnsCompactGuideAndTokenEstimate_WithCustomCliPrefix()
+    public async Task PrimeAgentsMd_ReturnsCompactGuideAndTokenEstimate()
     {
         var root = CreateTempRoot();
         var appData = Path.Combine(root, "appdata");
@@ -58,22 +58,9 @@ public sealed class Phase36ContractTests
                 int approxTokens = data.GetProperty("approximateTokens").GetInt32();
 
                 Assert.StartsWith("## `melomg` PDF Extraction & Label Masking Reference\n", guide, StringComparison.Ordinal);
+                Assert.Contains("melomg extract", guide, StringComparison.Ordinal);
+                Assert.Contains("melomg mask", guide, StringComparison.Ordinal);
                 Assert.InRange(approxTokens, 50, 250);
-            }
-
-            var customC = new TestConsole();
-            int code2 = await CliApplicationRunner.ExecuteAsync(
-                ["prime", "--format", "agents-md", "--cli-prefix", "mby-melomg", "--json"],
-                customC,
-                appData);
-            Assert.Equal(ExitCodes.Success, code2);
-
-            using (var doc2 = JsonDocument.Parse(customC.StandardOutput.Trim()))
-            {
-                string guide = doc2.RootElement.GetProperty("data").GetProperty("guide").GetString()!;
-                Assert.StartsWith("## `mby-melomg` PDF Extraction & Label Masking Reference\n", guide, StringComparison.Ordinal);
-                Assert.Contains("mby-melomg extract", guide, StringComparison.Ordinal);
-                Assert.Contains("mby-melomg mask", guide, StringComparison.Ordinal);
             }
 
             // Invalid format fails with exit code 2

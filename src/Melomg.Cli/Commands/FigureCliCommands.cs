@@ -211,7 +211,7 @@ public sealed class AddCliCommand : CliCommand
                         return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", "Add JSON must be an object.", context.GlobalOptions.Json);
                     foreach (var prop in doc.RootElement.EnumerateObject())
                     {
-                        if (prop.Name is not ("page" or "x" or "y" or "width" or "height" or "bbox" or "category" or "caption" or "label" or "num" or "index"))
+                        if (prop.Name is not ("page" or "bbox" or "category" or "caption" or "label" or "num" or "index"))
                             return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", $"Unrecognized property '{prop.Name}'.", context.GlobalOptions.Json, path: prop.Name);
                     }
                     jsonInput = JsonSerializer.Deserialize(readRes.Value, MelomgCliJsonContext.Default.AddFigureJsonInput);
@@ -224,19 +224,10 @@ public sealed class AddCliCommand : CliCommand
                 if (jsonInput?.Page is null)
                     return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "'page' is required in add JSON.", context.GlobalOptions.Json, path: "page");
 
-                double x, y, w, h;
-                if (jsonInput.Bbox is { Length: 4 })
-                {
-                    x = jsonInput.Bbox[0]; y = jsonInput.Bbox[1]; w = jsonInput.Bbox[2]; h = jsonInput.Bbox[3];
-                }
-                else if (jsonInput.X.HasValue && jsonInput.Y.HasValue && jsonInput.Width.HasValue && jsonInput.Height.HasValue)
-                {
-                    x = jsonInput.X.Value; y = jsonInput.Y.Value; w = jsonInput.Width.Value; h = jsonInput.Height.Value;
-                }
-                else
-                {
-                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Provide 'bbox': [x,y,w,h] or 'x','y','width','height'.", context.GlobalOptions.Json);
-                }
+                if (jsonInput.Bbox is not { Length: 4 })
+                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Provide 'bbox': [x,y,w,h].", context.GlobalOptions.Json, path: "bbox");
+
+                double x = jsonInput.Bbox[0], y = jsonInput.Bbox[1], w = jsonInput.Bbox[2], h = jsonInput.Bbox[3];
 
                 var jsonRes = await useCase.HandleAsync(
                     new AddManualFigureCommand(docId, jsonInput.Page.Value, x, y, w, h, jsonInput.Category, jsonInput.Caption, jsonInput.Label, jsonInput.Num, jsonInput.Index),
@@ -245,7 +236,7 @@ public sealed class AddCliCommand : CliCommand
                 return CliCommandHelpers.Finish(context, jsonRes, v => $"Added {v.FigureId} (#f{v.Index}, p{v.PageNumber}, {v.Category}).");
             }
 
-            if (pos.Count < 6 || pos.Count > 7)
+            if (pos.Count != 6)
                 return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Usage: {UsageText}", context.GlobalOptions.Json);
 
             Span<double> coords = stackalloc double[4];
@@ -255,19 +246,8 @@ public sealed class AddCliCommand : CliCommand
                 return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", "Page and bounding box coordinates (x, y, width, height) must be numeric.", context.GlobalOptions.Json);
             }
 
-            if (!CliCommandHelpers.TryGetIntOption(context, "index", out var optIdx, out int idxOptErr))
+            if (!CliCommandHelpers.TryGetIntOption(context, "index", out var index, out int idxOptErr))
                 return idxOptErr;
-
-            if (optIdx.HasValue && pos.Count == 7)
-                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Specify either --index or a 7th positional index, not both.", context.GlobalOptions.Json);
-
-            int? index = optIdx;
-            if (!index.HasValue && pos.Count == 7)
-            {
-                if (!int.TryParse(pos[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPosIdx))
-                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidIndex", $"Index '{pos[6]}' must be an integer.", context.GlobalOptions.Json);
-                index = parsedPosIdx;
-            }
 
             context.NamedOptions.TryGetValue("category", out var category);
             context.NamedOptions.TryGetValue("caption", out var caption);

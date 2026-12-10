@@ -108,7 +108,7 @@ public sealed record ExtractionOptions(
             "low" => (55, (int?)96),
             "medium" => (78, (int?)150),
             "high" => (92, (int?)240),
-            "max" or "ultra" => (100, (int?)300),
+            "max" => (100, (int?)300),
             _ => (-1, (int?)null)
         };
         if (quality > 0) return true;

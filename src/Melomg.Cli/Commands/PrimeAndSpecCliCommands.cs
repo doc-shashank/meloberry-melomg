@@ -15,7 +15,7 @@ public sealed class PrimeCliCommand : CliCommand
         ADDR: <docId> | <docId>#<num> (e.g. #2.1) | <docId>#f<idx> | <docId>#p<page> | <docId>#n:<num> | <figId>
 
         CMDS:
-          prime [--format grammar|agents-md] [--cli-prefix <cmd>] This grammar card or compact AGENTS.md reference
+          prime [--format grammar|agents-md]    This grammar card or compact AGENTS.md reference
           spec [topic...]                       Micro-docs: extract patch mask batch vocab onnx errors
           ingest <pdf|dir|docId> [-o dir] [opts] Ingest PDF -> returns vocab + outline + anomalies (--project, --refresh, --retain-db, --offline, --quiet, --verbose)
           get <addr> [--view outline|full|ids]  Inspect doc or figure (--page, --category, --min-conf)
@@ -42,30 +42,28 @@ public sealed class PrimeCliCommand : CliCommand
     public PrimeCliCommand()
         : base(new CommandDescriptor(
             Verb: "prime",
-            Usage: "prime [--format grammar|agents-md] [--cli-prefix <cmd>]",
+            Usage: "prime [--format grammar|agents-md]",
             Description: "Prints the compact AI-agent grammar card or embeddable AGENTS.md reference.",
             HandlerType: typeof(Handler),
             Examples:
             [
                 "melomg prime",
-                "melomg prime --format agents-md --json",
-                "melomg prime --format agents-md --cli-prefix \"melomg\" --json"
+                "melomg prime --format agents-md --json"
             ],
-            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "format", "cli-prefix" }))
+            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "format" }))
     {
     }
 
-    public static string BuildAgentsMdGuide(string cliPrefix)
+    public static string BuildAgentsMdGuide()
     {
-        string cmd = string.IsNullOrWhiteSpace(cliPrefix) ? "melomg" : cliPrefix.Trim();
         return
-            $"""
-            ## `{cmd}` PDF Extraction & Label Masking Reference
+            """
+            ## `melomg` PDF Extraction & Label Masking Reference
             - Crop-only figure/diagram/chart extractor (`--json` or `MBY_AGENT=1`; exits `0` OK, `2` validation, `3` not found, `4` conflict).
-            - One-shot extract (auto-reuses retained `Doc_*` store by SHA-256/path): `{cmd} extract <pdf> "Fig. 2.1" -o ./assets --quality high --retain-db`
+            - One-shot extract (auto-reuses retained `Doc_*` store by SHA-256/path): `melomg extract <pdf> "Fig. 2.1" -o ./assets --quality high --retain-db`
             - Selectors: natural prefixes (`Figure`/`Fig.`/`Diagram`/`Chart`/`Plate`/`Image`/`#`) stripped; `all`, `fN`, `pN`, `n:<num>` preserved.
-            - Label masking: `--mask-all`, `--mask-match <pat>`, `--mask-style solid|blur|pixelate|whiteout`, or `{cmd} mask <docId>#<num> <ls|add|auto|rm|clear>`.
-            - QA & manifest: `{cmd} ingest <pdf> --retain-db --offline`, `{cmd} render <docId> <p> --overlay`, `{cmd} extract <docId> all -o ./assets --manifest`.
+            - Label masking: `--mask-all`, `--mask-match <pat>`, `--mask-style solid|blur|pixelate|whiteout`, or `melomg mask <docId>#<num> <ls|add|auto|rm|clear>`.
+            - QA & manifest: `melomg ingest <pdf> --retain-db --offline`, `melomg render <docId> <p> --overlay`, `melomg extract <docId> all -o ./assets --manifest`.
             """.Replace("\r\n", "\n");
     }
 
@@ -74,7 +72,7 @@ public sealed class PrimeCliCommand : CliCommand
         public Task<int> InvokeAsync(CliInvocationContext context)
         {
             if (context.PositionalArgs.Count > 0)
-                return Task.FromResult(CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: prime [--format grammar|agents-md] [--cli-prefix <cmd>]", context.GlobalOptions.Json));
+                return Task.FromResult(CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: prime [--format grammar|agents-md]", context.GlobalOptions.Json));
 
             string format = context.NamedOptions.TryGetValue("format", out var rawFmt) && !string.IsNullOrWhiteSpace(rawFmt)
                 ? rawFmt.Trim().ToLowerInvariant()
@@ -91,8 +89,7 @@ public sealed class PrimeCliCommand : CliCommand
 
             if (format == "agents-md")
             {
-                context.NamedOptions.TryGetValue("cli-prefix", out var cliPrefix);
-                string guide = BuildAgentsMdGuide(cliPrefix ?? "melomg");
+                string guide = BuildAgentsMdGuide();
                 int approxTokens = Math.Max(1, (int)Math.Ceiling(guide.Length / 4.0));
                 var agentsPayload = new PrimeAgentsMdPayload(guide, approxTokens);
                 CliCommandHelpers.WriteOutput(context, agentsPayload, guide);
@@ -141,7 +138,7 @@ public sealed class SpecCliCommand : CliCommand
               --meta                    (emit .meta.json sidecar per image)
               --manifest                (emit <outDir>/manifest.json mapping num -> path, page, caption)
               --keep-overlay            (do not delete tracked QA overlays)
-              --retain-db               (keep .meloberry/melomg/Doc_*.db after extraction)
+              --retain-db               (keep %LOCALAPPDATA%/Meloberry/melomg/cache/docs/Doc_*.db after extraction)
               --offline                 (skip runtime auto-install)
               --quiet | --verbose       (omit or expand artifact details)
             """),

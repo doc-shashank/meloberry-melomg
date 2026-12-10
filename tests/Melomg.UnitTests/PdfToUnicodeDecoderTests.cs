@@ -119,7 +119,7 @@ public sealed class PdfToUnicodeDecoderTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
-            var onnx = new OnnxProtobufEngine(opts);
+            var onnx = new OnnxProtobufEngine();
             var renderer = new PdfiumPageRenderer();
             var engine = new HybridOnnxPdfIngestionEngine(onnx, renderer);
 

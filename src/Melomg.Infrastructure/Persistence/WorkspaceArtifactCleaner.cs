@@ -78,17 +78,7 @@ internal static class WorkspaceArtifactCleaner
             if (string.IsNullOrWhiteSpace(parent)) return;
 
             string parentName = Path.GetFileName(parent);
-            if (string.Equals(parentName, "melomg", StringComparison.OrdinalIgnoreCase))
-            {
-                string? grandParent = Path.GetDirectoryName(parent);
-                if (!string.IsNullOrWhiteSpace(grandParent) &&
-                    string.Equals(Path.GetFileName(grandParent), ".meloberry", StringComparison.OrdinalIgnoreCase))
-                {
-                    TryDeleteEmptyDirectorySilent(parent);
-                    TryDeleteEmptyDirectorySilent(grandParent);
-                }
-            }
-            else if (string.Equals(parentName, "docs", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(parentName, "docs", StringComparison.OrdinalIgnoreCase))
             {
                 string? grandParent = Path.GetDirectoryName(parent);
                 if (!string.IsNullOrWhiteSpace(grandParent) &&

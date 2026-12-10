@@ -4,7 +4,7 @@ All commands are strictly verb-first, stateless, and non-interactive. Pass `-` f
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| `prime` | `melomg prime [--format grammar\|agents-md] [--cli-prefix <cmd>]` *(or `melomg` / `melomg --help`)* | Print compact AI-agent grammar card or embeddable `AGENTS.md` reference |
+| `prime` | `melomg prime [--format grammar\|agents-md]` *(or `melomg` / `melomg --help`)* | Print compact AI-agent grammar card or embeddable `AGENTS.md` reference |
 | `spec` | `melomg spec [topic...]` | Micro-specs for `extract`, `patch`, `mask`, `batch`, `vocab`, `onnx`, `errors` |
 | `ingest` | `melomg ingest <pdf\|dir\|docId> [-o dir] [--project] [--refresh] [--confidence n] [--model p] [--title t] [--offline] [--retain-db] [--quiet] [--verbose]` | Ingest PDF (defaults DB to `.meloberry/melomg/` unless `-o`/`--project`); returns `vocab`, `anomalies`, `suspectPages`, and `outline` |
 | `get` | `melomg get <addr> [--view outline\|full\|ids] [--page n] [--category figure\|diagram\|chart] [--min-conf n]` | Inspect document or figure (`outline` default) |
