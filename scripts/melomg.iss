@@ -16,17 +16,6 @@
   #define OutputDir "..\app\installers"
 #endif
 
-#if FileExists(AddBackslash(SourcePath) + "..\..\..\scripts\prereq-manifest.iss")
-  #include "..\..\..\scripts\prereq-manifest.iss"
-#else
-  #define DotNet10RuntimeVersion "10.0.16"
-  #define DotNet10RuntimeUrl "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.exe"
-  #define DotNet10RuntimeFile "dotnet-runtime-10.0.16-win-x64.exe"
-  #define DotNet10RuntimeSha256 "259da996c3c0a53e785602978964f4ded48eda3e108cef27b3b0c0d8d74befa1"
-  #define DotNet10RuntimeArgs "/install /quiet /norestart"
-  #define DotNet10ManualUrl "https://dotnet.microsoft.com/en-us/download/dotnet/10.0"
-#endif
-
 #if (Pos(":", MelomgPublishDir) > 0) || (Copy(MelomgPublishDir, 1, 2) == "\\")
   #define ResolvedMelomgPublishDir MelomgPublishDir
 #else
@@ -101,11 +90,7 @@ Root: HKA; Subkey: "Software\Quartz Technologies\Melomg"; ValueType: string; Val
 const
   MELOBERRY_DISCOVERY_KEY = 'Software\Quartz Technologies\Meloberry';
   MELOMG_UNINSTALL_KEY = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D71F4A92-9E30-4B18-8E55-6A12C489E303}_is1';
-  DOTNET_RUNTIME_URL = '{#DotNet10RuntimeUrl}';
-  DOTNET_RUNTIME_FILE = '{#DotNet10RuntimeFile}';
-  DOTNET_RUNTIME_SHA256 = '{#DotNet10RuntimeSha256}';
-  DOTNET_RUNTIME_ARGS = '{#DotNet10RuntimeArgs}';
-  DOTNET_MANUAL_URL = '{#DotNet10ManualUrl}';
+  DOTNET_MANUAL_URL = 'https://dotnet.microsoft.com/en-us/download/dotnet/10.0';
   WM_SETTINGCHANGE = $001A;
   SMTO_ABORTIFHUNG = 2;
 
@@ -120,11 +105,8 @@ var
   MaintenancePage: TInputOptionWizardPage;
   MaintenanceAction: TMaintenanceAction;
   SilentExit: Boolean;
-  PrereqRebootRequired: Boolean;
   PrereqPage: TWizardPage;
-  DownloadPage: TDownloadWizardPage;
   DotNetStatusLabel: TNewStaticText;
-  AutoInstallBtn: TNewButton;
   ManualDownloadBtn: TNewButton;
   RecheckBtn: TNewButton;
 
@@ -338,21 +320,14 @@ begin
   Result := HasDotNet10InRegRoot(HKLM32) or HasDotNet10InRegRoot(HKLM);
 end;
 
-function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
-begin
-  Result := True;
-end;
-
 procedure LayoutPrereqPage;
 var
   TopPos: Integer;
 begin
-  if AutoInstallBtn = nil then
+  if ManualDownloadBtn = nil then
     Exit;
 
   TopPos := DotNetStatusLabel.Top + DotNetStatusLabel.Height + ScaleY(14);
-  AutoInstallBtn.Top := TopPos;
-  TopPos := AutoInstallBtn.Top + AutoInstallBtn.Height + ScaleY(10);
   ManualDownloadBtn.Top := TopPos;
   RecheckBtn.Top := TopPos;
 end;
@@ -367,91 +342,8 @@ begin
   else
     DotNetStatusLabel.Caption := '[MISSING] .NET 10 Runtime (x64) was not detected. Required to run Meloberry MELOMG.';
 
-  AutoInstallBtn.Enabled := not HasDotNet;
   ManualDownloadBtn.Enabled := not HasDotNet;
   LayoutPrereqPage;
-end;
-
-function RunElevatedPrereqInstaller(InstallerPath, Args: string; var ResultCode: Integer): Boolean;
-begin
-  if IsAdminInstallMode then
-    Result := Exec(InstallerPath, Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
-  else
-    Result := ShellExec('runas', InstallerPath, Args, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-end;
-
-procedure AutoInstallPrereqsClick(Sender: TObject);
-var
-  ConfirmMsg, InstallerPath: string;
-  ResultCode: Integer;
-  Ok: Boolean;
-begin
-  if HasDotNet10Runtime then
-  begin
-    RefreshPrereqPage;
-    Exit;
-  end;
-
-  ConfirmMsg :=
-    'Setup will download and install the following runtime from Microsoft:' + #13#10 + #13#10 +
-    '  - .NET {#DotNet10RuntimeVersion} Runtime (x64) (' + DOTNET_RUNTIME_FILE + ')' + #13#10 + #13#10 +
-    'SHA-256 integrity will be verified before execution. Administrator approval (UAC) may be requested. Do you want to proceed?';
-
-  if SuppressibleMsgBox(ConfirmMsg, mbConfirmation, MB_YESNO or MB_DEFBUTTON1, IDYES) <> IDYES then
-    Exit;
-
-  DownloadPage.Clear;
-  DownloadPage.Add(DOTNET_RUNTIME_URL, DOTNET_RUNTIME_FILE, DOTNET_RUNTIME_SHA256);
-
-  DownloadPage.Show;
-  Ok := False;
-  try
-    try
-      DownloadPage.Download;
-      Ok := True;
-    except
-      SuppressibleMsgBox(
-        'Failed to download or verify .NET 10 Runtime:' + #13#10 + #13#10 +
-        GetExceptionMessage + #13#10 + #13#10 +
-        'You can retry or use "Manual Download..." to install it from Microsoft directly.',
-        mbError, MB_OK, IDOK);
-    end;
-  finally
-    DownloadPage.Hide;
-  end;
-
-  if Ok then
-  begin
-    InstallerPath := ExpandConstant('{tmp}\') + DOTNET_RUNTIME_FILE;
-    if RunElevatedPrereqInstaller(InstallerPath, DOTNET_RUNTIME_ARGS, ResultCode) then
-    begin
-      if IsAdminInstallMode and (ResultCode = 3010) then
-      begin
-        PrereqRebootRequired := True;
-        SuppressibleMsgBox(
-          '.NET 10 Runtime installed successfully, but a system restart is required to finish setup.',
-          mbInformation, MB_OK, IDOK);
-      end
-      else if IsAdminInstallMode and (ResultCode <> 0) then
-        SuppressibleMsgBox(
-          '.NET 10 Runtime installer exited with code ' + IntToStr(ResultCode) + '.' + #13#10 +
-          'You can retry or use "Manual Download..." to install it manually.',
-          mbError, MB_OK, IDOK)
-      else if (not IsAdminInstallMode) and (not HasDotNet10Runtime) then
-        SuppressibleMsgBox(
-          '.NET 10 Runtime was still not detected after running the installer.' + #13#10 + #13#10 +
-          'The runtime installer may have failed or been cancelled. You can retry or use "Manual Download..." to install it directly from Microsoft.',
-          mbError, MB_OK, IDOK);
-    end
-    else
-    begin
-      SuppressibleMsgBox(
-        'Failed to launch .NET 10 Runtime installer (error ' + IntToStr(ResultCode) + '). If UAC was cancelled, retry or use "Manual Download...".',
-        mbError, MB_OK, IDOK);
-    end;
-  end;
-
-  RefreshPrereqPage;
 end;
 
 procedure ManualDownloadClick(Sender: TObject);
@@ -529,7 +421,6 @@ begin
   InstallMode := imFresh;
   MaintenanceAction := maNone;
   SilentExit := False;
-  PrereqRebootRequired := False;
   ExistingVersion := '';
   ExistingUninstallCmd := '';
 
@@ -577,60 +468,15 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  InstallerPath: string;
-  ResultCode: Integer;
 begin
   Result := '';
 
-  if WizardSilent and (not HasDotNet10Runtime) then
+  if WizardSilent and (not HasDotNet10Runtime) and (not HasCmdSwitch('/SKIPPREREQS')) then
   begin
-    if HasCmdSwitch('/SKIPPREREQS') then
-      Exit;
-
-    if not HasCmdSwitch('/INSTALLPREREQS') then
-    begin
-      Result :=
-        'Missing required prerequisite: .NET 10 Runtime (x64). ' +
-        'Install it first, or re-run silent setup with /INSTALLPREREQS (with administrator privileges) or /SKIPPREREQS.';
-      Exit;
-    end;
-
-    if not IsAdminInstallMode then
-    begin
-      Result :=
-        'Cannot auto-install .NET 10 Runtime silently without administrator privileges. ' +
-        'Re-run elevated with /ALLUSERS /INSTALLPREREQS, or install .NET 10 Runtime beforehand.';
-      Exit;
-    end;
-
-    try
-      DownloadTemporaryFile(DOTNET_RUNTIME_URL, DOTNET_RUNTIME_FILE, DOTNET_RUNTIME_SHA256, nil);
-    except
-      Result := 'Failed to download or verify .NET 10 Runtime: ' + GetExceptionMessage;
-      Exit;
-    end;
-
-    InstallerPath := ExpandConstant('{tmp}\') + DOTNET_RUNTIME_FILE;
-    if not Exec(InstallerPath, DOTNET_RUNTIME_ARGS, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    begin
-      Result := 'Failed to launch .NET 10 Runtime installer (error ' + IntToStr(ResultCode) + ').';
-      Exit;
-    end;
-
-    if ResultCode = 3010 then
-      PrereqRebootRequired := True
-    else if ResultCode <> 0 then
-    begin
-      Result := '.NET 10 Runtime installer exited with code ' + IntToStr(ResultCode) + '.';
-      Exit;
-    end;
+    Result :=
+      'Missing required prerequisite: .NET 10 Runtime (x64). ' +
+      'Install it manually first, or re-run silent setup with /SKIPPREREQS.';
   end;
-end;
-
-function NeedRestart: Boolean;
-begin
-  Result := PrereqRebootRequired;
 end;
 
 procedure InitializeWizard;
@@ -674,8 +520,6 @@ begin
   MaintenancePage.Add('Exit Setup');
   MaintenancePage.SelectedValueIndex := 0;
 
-  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), @OnDownloadProgress);
-
   PrereqPage := CreateCustomPage(
     MaintenancePage.ID,
     'Runtime Prerequisites',
@@ -688,7 +532,7 @@ begin
   InfoLabel.Width := PrereqPage.SurfaceWidth;
   InfoLabel.WordWrap := True;
   InfoLabel.Caption :=
-    'Meloberry MELOMG requires the .NET 10 Runtime (x64). You can download and install it automatically below (with SHA-256 verification), install it manually, or click Next to continue anyway.';
+    'Meloberry MELOMG requires the .NET 10 Runtime (x64). Click "Manual Download..." to open Microsoft''s download page, install the runtime, and click "Re-check", or click Next to continue anyway.';
 
   TopPos := InfoLabel.Top + InfoLabel.Height + ScaleY(16);
 
@@ -699,19 +543,10 @@ begin
   DotNetStatusLabel.Width := PrereqPage.SurfaceWidth;
   DotNetStatusLabel.WordWrap := True;
 
-  AutoInstallBtn := TNewButton.Create(PrereqPage);
-  AutoInstallBtn.Parent := PrereqPage.Surface;
-  AutoInstallBtn.Left := 0;
-  AutoInstallBtn.Top := DotNetStatusLabel.Top + ScaleY(24);
-  AutoInstallBtn.Width := ScaleX(240);
-  AutoInstallBtn.Height := ScaleY(28);
-  AutoInstallBtn.Caption := 'Download && Install Missing Runtimes...';
-  AutoInstallBtn.OnClick := @AutoInstallPrereqsClick;
-
   ManualDownloadBtn := TNewButton.Create(PrereqPage);
   ManualDownloadBtn.Parent := PrereqPage.Surface;
   ManualDownloadBtn.Left := 0;
-  ManualDownloadBtn.Top := AutoInstallBtn.Top + ScaleY(36);
+  ManualDownloadBtn.Top := DotNetStatusLabel.Top + ScaleY(24);
   ManualDownloadBtn.Width := ScaleX(170);
   ManualDownloadBtn.Height := ScaleY(26);
   ManualDownloadBtn.Caption := 'Manual Download...';
