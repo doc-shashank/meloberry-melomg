@@ -139,16 +139,16 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
                 string ortNupkgPath = Path.Combine(downloadsDir, "ort.nupkg");
                 await RuntimePackageDownloader.DownloadToFileAsync(_options, pkgUrl, ortNupkgPath, _options.AutoInstallConnectTimeout, expectedRuntimeSha, onProgress, "ONNX Runtime", cancellationToken, sharedHttp);
                 string rid = MelomgStorageOptions.CurrentRuntimeIdentifier;
-                string nativeExt = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
-                string ortPrimaryName = OperatingSystem.IsWindows() ? "onnxruntime.dll" : OperatingSystem.IsMacOS() ? "libonnxruntime.dylib" : "libonnxruntime.so";
+                const string nativeExt = ".dll";
+                const string ortPrimaryName = "onnxruntime.dll";
                 string nativePrefix = $"runtimes/{rid}/native/";
 
                 RuntimePackageDownloader.ExtractMatchingFilesFromZip(
                     ortNupkgPath,
-                    e => { var n = e.FullName.Replace('\\', '/'); return n.Contains(nativePrefix, StringComparison.OrdinalIgnoreCase) && (n.EndsWith(nativeExt, StringComparison.OrdinalIgnoreCase) || (!OperatingSystem.IsWindows() && n.Contains($"{nativeExt}.", StringComparison.OrdinalIgnoreCase))); },
+                    e => { var n = e.FullName.Replace('\\', '/'); return n.Contains(nativePrefix, StringComparison.OrdinalIgnoreCase) && n.EndsWith(nativeExt, StringComparison.OrdinalIgnoreCase); },
                     stagingDir);
 
-                if (provider == "directml" && OperatingSystem.IsWindows())
+                if (provider == "directml")
                 {
                     onProgress?.Invoke($"Downloading Microsoft DirectML v{MelomgStorageOptions.PinnedDirectMlVersion} redistributable...");
                     string dmlNupkgPath = Path.Combine(downloadsDir, "dml.nupkg");
@@ -163,7 +163,7 @@ public sealed class OnnxRuntimeManager : IOnnxRuntimeManager
 
                 if (!File.Exists(Path.Combine(stagingDir, ortPrimaryName)))
                     return RuntimeErrors.InstallFailed($"Downloaded package archive did not contain {nativePrefix}{ortPrimaryName}.");
-                if (provider == "directml" && OperatingSystem.IsWindows() && !File.Exists(Path.Combine(stagingDir, "DirectML.dll")))
+                if (provider == "directml" && !File.Exists(Path.Combine(stagingDir, "DirectML.dll")))
                     return RuntimeErrors.InstallFailed("Downloaded DirectML archive did not contain DirectML.dll.");
 
                 var manifestFiles = new List<OnnxRuntimeManifestFile>();

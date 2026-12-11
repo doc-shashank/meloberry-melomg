@@ -8,8 +8,7 @@ namespace Melomg.Cli.Abstractions;
 internal static class CliCommandHelpers
 {
     public static bool IsAgentEnvironmentEnabled() =>
-        string.Equals(Environment.GetEnvironmentVariable("MELOMG_AGENT"), "1", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(Environment.GetEnvironmentVariable("MBY_AGENT"), "1", StringComparison.OrdinalIgnoreCase);
+        string.Equals(Environment.GetEnvironmentVariable("MELOMG_AGENT"), "1", StringComparison.OrdinalIgnoreCase);
 
     public static string? ResolveEnvAppData() =>
         Environment.GetEnvironmentVariable("MELOMG_APP_DATA");

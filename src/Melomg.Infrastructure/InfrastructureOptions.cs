@@ -15,17 +15,14 @@ public sealed class MelomgStorageOptions
     public string ModelsDirectory => Path.Combine(AppDataDirectory, "models");
     public string PretrainedModelPath => Path.Combine(ModelsDirectory, OnnxModelProfile.PretrainedModelName);
     public string RuntimeBaseDirectory => Path.Combine(AppDataDirectory, "runtime");
-    public static string CurrentRuntimeIdentifier =>
-        OperatingSystem.IsWindows() ? "win-x64" :
-        OperatingSystem.IsMacOS() ? (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "osx-arm64" : "osx-x64") :
-        (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "linux-arm64" : "linux-x64");
+    public static string CurrentRuntimeIdentifier => "win-x64";
 
     public string RuntimeRootDirectory => Path.Combine(RuntimeBaseDirectory, "onnxruntime", CurrentRuntimeIdentifier);
     public string RuntimeManifestPath => Path.Combine(RuntimeRootDirectory, "manifest.json");
 
     public bool AutoInstallRuntime { get; set; } =
         !string.Equals(Environment.GetEnvironmentVariable("MELOMG_OFFLINE"), "1", StringComparison.OrdinalIgnoreCase);
-    public string DefaultRuntimeProvider { get; set; } = OperatingSystem.IsWindows() ? "directml" : "cpu";
+    public string DefaultRuntimeProvider { get; set; } = "directml";
     public bool VerifyNativeLoadOnInstall { get; set; } = true;
 
     public string DirectMlRuntimePackageUrl { get; set; } =

@@ -107,18 +107,9 @@ internal static class RuntimePackageDownloader
 
     internal static bool HasNativeBinaryMagic(string filePath)
     {
-        Span<byte> hdr = stackalloc byte[4];
+        Span<byte> hdr = stackalloc byte[2];
         using var fs = File.OpenRead(filePath);
-        int read = fs.Read(hdr);
-        if (read < 2) return false;
-        // Windows PE ("MZ")
-        if (hdr[0] == (byte)'M' && hdr[1] == (byte)'Z') return true;
-        if (read < 4) return false;
-        // Linux ELF (\x7FELF)
-        if (hdr[0] == 0x7F && hdr[1] == (byte)'E' && hdr[2] == (byte)'L' && hdr[3] == (byte)'F') return true;
-        // macOS Mach-O (32/64/fat, little or big endian)
-        uint magic = BitConverter.ToUInt32(hdr);
-        return magic is 0xFEEDFACEu or 0xCEFAEDFEu or 0xFEEDFACFu or 0xCFFAEDFEu or 0xCAFEBABEu or 0xBEBAFECA;
+        return fs.Read(hdr) >= 2 && hdr[0] == (byte)'M' && hdr[1] == (byte)'Z';
     }
 
     internal static string ComputeSha256Hex(string filePath)

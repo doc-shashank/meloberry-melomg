@@ -34,7 +34,7 @@ Stateless, AI-agent-first PDF image/diagram crop extractor complementing the Mel
 | Flag / Env | Effect |
 | :--- | :--- |
 | `--json` | Single-line minified JSON on stdout/stderr (omits `null` fields) |
-| `MELOMG_AGENT=1` / `MBY_AGENT=1` | Implicitly enables `--json` |
+| `MELOMG_AGENT=1` | Implicitly enables `--json` |
 | `--app-data <dir>` / `MELOMG_APP_DATA=<dir>` | Override AppData settings/runtime/ID clock directory |
 | `-o`, `--out <dir>` | Output directory |
 | `--model <onnxPath>` | Override ONNX model path |

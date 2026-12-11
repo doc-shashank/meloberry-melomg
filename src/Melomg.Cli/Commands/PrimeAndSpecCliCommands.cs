@@ -10,7 +10,7 @@ public sealed class PrimeCliCommand : CliCommand
     public const string GrammarCard =
         """
         melomg — Agent-first PDF image/diagram crop extractor (crop-only, no tables/boxes/formulas).
-        Env: MELOMG_AGENT=1 or MBY_AGENT=1 => --json (minified). MELOMG_APP_DATA=<dir> | --app-data <dir> | -o <dir> | --
+        Env: MELOMG_AGENT=1 => --json (minified). MELOMG_APP_DATA=<dir> | --app-data <dir> | -o <dir> | --
 
         ADDR: <docId> | <docId>#<num> (e.g. #2.1) | <docId>#f<idx> | <docId>#p<page> | <docId>#n:<num> | <figId>
 
@@ -59,7 +59,7 @@ public sealed class PrimeCliCommand : CliCommand
         return
             """
             ## `melomg` PDF Extraction & Label Masking Reference
-            - Crop-only figure/diagram/chart extractor (`--json` or `MBY_AGENT=1`; exits `0` OK, `2` validation, `3` not found, `4` conflict).
+            - Crop-only figure/diagram/chart extractor (`--json` or `MELOMG_AGENT=1`; exits `0` OK, `2` validation, `3` not found, `4` conflict).
             - One-shot extract (auto-reuses retained `Doc_*` store by SHA-256/path): `melomg extract <pdf> "Fig. 2.1" -o ./assets --quality high --retain-db`
             - Selectors: natural prefixes (`Figure`/`Fig.`/`Diagram`/`Chart`/`Plate`/`Image`/`#`) stripped; `all`, `fN`, `pN`, `n:<num>` preserved.
             - Label masking: `--mask-all`, `--mask-match <pat>`, `--mask-style solid|blur|pixelate|whiteout`, or `melomg mask <docId>#<num> <ls|add|auto|rm|clear>`.

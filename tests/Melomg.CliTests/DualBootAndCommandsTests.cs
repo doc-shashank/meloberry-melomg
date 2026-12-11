@@ -59,13 +59,11 @@ public sealed class DualBootAndCommandsTests
                 Assert.Contains(envAppData, doc.RootElement.GetProperty("data").GetProperty("runtimeDirectory").GetString()!, StringComparison.OrdinalIgnoreCase);
             }
 
-            // 4. MBY_AGENT=1 (shared Meloberry toolchain env) also auto-enables minified JSON & WhenWritingNull
-            Environment.SetEnvironmentVariable("MELOMG_AGENT", null);
-            Environment.SetEnvironmentVariable("MBY_AGENT", "1");
-            var mbyConsole = new TestConsole();
-            int mbyCode = await CliApplicationRunner.ExecuteAsync(["version"], mbyConsole);
-            Assert.Equal(ExitCodes.Success, mbyCode);
-            string trimmed2 = mbyConsole.StandardOutput.TrimEnd('\r', '\n');
+            // 4. MELOMG_AGENT=1 also covers version & prime with WhenWritingNull, while MBY_AGENT=1 stays isolated (human output)
+            var verJsonConsole = new TestConsole();
+            int verJsonCode = await CliApplicationRunner.ExecuteAsync(["version"], verJsonConsole);
+            Assert.Equal(ExitCodes.Success, verJsonCode);
+            string trimmed2 = verJsonConsole.StandardOutput.TrimEnd('\r', '\n');
             Assert.DoesNotContain('\n', trimmed2);
             using (var doc2 = JsonDocument.Parse(trimmed2))
             {
@@ -82,6 +80,12 @@ public sealed class DualBootAndCommandsTests
             {
                 Assert.Equal(Melomg.Domain.Common.MelomgVersion.Current, docPrime.RootElement.GetProperty("data").GetProperty("version").GetString());
             }
+
+            Environment.SetEnvironmentVariable("MELOMG_AGENT", null);
+            Environment.SetEnvironmentVariable("MBY_AGENT", "1");
+            var mbyIgnoredConsole = new TestConsole();
+            Assert.Equal(ExitCodes.Success, await CliApplicationRunner.ExecuteAsync(["version"], mbyIgnoredConsole));
+            Assert.StartsWith("melomg ", mbyIgnoredConsole.StandardOutput.TrimStart());
         }
         finally
         {

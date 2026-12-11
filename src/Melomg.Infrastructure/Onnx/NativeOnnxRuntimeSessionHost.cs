@@ -118,10 +118,7 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
             return false;
         }
 
-        string ortFileName = OperatingSystem.IsWindows() ? "onnxruntime.dll"
-            : OperatingSystem.IsMacOS() ? "libonnxruntime.dylib"
-            : "libonnxruntime.so";
-        string ortDll = Path.Combine(versionDir, ortFileName);
+        string ortDll = Path.Combine(versionDir, "onnxruntime.dll");
         if (!File.Exists(ortDll))
         {
             errorMessage = $"Missing '{ortDll}'.";
@@ -144,20 +141,16 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
 
             try
             {
-                if (OperatingSystem.IsWindows())
-                    _dllDirectoryCookie = AddDllDirectory(versionDir);
+                _dllDirectoryCookie = AddDllDirectory(versionDir);
 
-                if (OperatingSystem.IsWindows() && string.Equals(provider, "directml", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(provider, "directml", StringComparison.OrdinalIgnoreCase))
                 {
                     string dmlDll = Path.Combine(versionDir, "DirectML.dll");
                     if (File.Exists(dmlDll) && NativeLibrary.TryLoad(dmlDll, out nint dmlHandle))
                         _directMlHandle = dmlHandle;
                 }
 
-                string sharedFileName = OperatingSystem.IsWindows() ? "onnxruntime_providers_shared.dll"
-                    : OperatingSystem.IsMacOS() ? "libonnxruntime_providers_shared.dylib"
-                    : "libonnxruntime_providers_shared.so";
-                string sharedDll = Path.Combine(versionDir, sharedFileName);
+                string sharedDll = Path.Combine(versionDir, "onnxruntime_providers_shared.dll");
                 if (File.Exists(sharedDll) && NativeLibrary.TryLoad(sharedDll, out nint sharedHandle))
                     _providersSharedHandle = sharedHandle;
 
@@ -533,8 +526,7 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
 
             if (_dllDirectoryCookie != 0)
             {
-                if (OperatingSystem.IsWindows())
-            try { RemoveDllDirectory(_dllDirectoryCookie); } catch { }
+                try { RemoveDllDirectory(_dllDirectoryCookie); } catch { }
                 _dllDirectoryCookie = 0;
             }
 
@@ -580,17 +572,11 @@ public sealed class NativeOnnxRuntimeSessionHost : IDisposable
         if (string.Equals(cleanName, "onnxruntime", StringComparison.OrdinalIgnoreCase) && snapshot.OnnxRuntimeHandle != 0)
             return snapshot.OnnxRuntimeHandle;
 
-        string ext = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
+        const string ext = ".dll";
         string fileName = libraryName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
             ? libraryName
             : $"{libraryName}{ext}";
         string candidate = Path.Combine(snapshot.VersionDir, fileName);
-        if (!File.Exists(candidate) && !OperatingSystem.IsWindows() && !fileName.StartsWith("lib", StringComparison.Ordinal))
-        {
-            string libCandidate = Path.Combine(snapshot.VersionDir, $"lib{fileName}");
-            if (File.Exists(libCandidate))
-                candidate = libCandidate;
-        }
 
         if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out nint depHandle))
         {
