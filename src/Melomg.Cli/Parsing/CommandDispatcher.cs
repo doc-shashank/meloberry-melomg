@@ -12,7 +12,7 @@ public sealed class CommandDispatcher(
         "--out", "--app-data", "--model", "--provider", "--confidence", "--iou",
         "--title", "--view", "--page", "--pages", "--category", "--min-conf",
         "--format", "--dpi", "--quality", "--padding",
-        "--mask-match", "--mask-style", "--mask-color", "--naming",
+        "--mask-match", "--mask-style", "--mask-color",
         "--set", "--move", "--caption", "--label", "--num", "--index",
         "--match", "--style", "--color", "--polygon", "--role", "--port"
     };

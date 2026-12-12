@@ -24,9 +24,9 @@ internal static class SqliteWorkspaceMapper
             CREATE TABLE IF NOT EXISTS DocumentMeta (
                 Id TEXT PRIMARY KEY, Title TEXT NOT NULL, SourcePdfPath TEXT NOT NULL, StoredPdfPath TEXT NOT NULL,
                 Sha256Hash TEXT NOT NULL, ModelName TEXT NOT NULL, ConfidenceThreshold REAL NOT NULL,
-                IngestedAtUtc TEXT NOT NULL, ActiveFigureId TEXT NULL,
+                IngestedAtUtc TEXT NOT NULL,
                 WorkspaceMode TEXT NOT NULL DEFAULT 'standard', RetainDatabase INTEGER NOT NULL DEFAULT 0,
-                VocabPrimaryPrefix TEXT NULL, VocabPrefixesJson TEXT NULL, VocabNumberingStyle TEXT NOT NULL DEFAULT 'none',
+                VocabPrefixesJson TEXT NULL, VocabNumberingStyle TEXT NOT NULL DEFAULT 'none',
                 SourceCanonicalPath TEXT NULL, SourceSha256 TEXT NULL, SourceFileSizeBytes INTEGER NULL, SourceLastWriteTimeUtc TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS DocumentPages (
@@ -79,19 +79,17 @@ internal static class SqliteWorkspaceMapper
             """
             INSERT INTO DocumentMeta (
                 Id, Title, SourcePdfPath, StoredPdfPath, Sha256Hash, ModelName, ConfidenceThreshold,
-                IngestedAtUtc, ActiveFigureId, WorkspaceMode, RetainDatabase,
-                VocabPrimaryPrefix, VocabPrefixesJson, VocabNumberingStyle,
+                IngestedAtUtc, WorkspaceMode, RetainDatabase,
+                VocabPrefixesJson, VocabNumberingStyle,
                 SourceCanonicalPath, SourceSha256, SourceFileSizeBytes, SourceLastWriteTimeUtc
-            ) VALUES ($id, $title, $src, $stored, $sha, $model, $conf, $ts, $active, $mode, $retain, $vp, $vps, $vs, $canon, $srcSha, $srcSize, $srcMtime);
+            ) VALUES ($id, $title, $src, $stored, $sha, $model, $conf, $ts, $mode, $retain, $vps, $vs, $canon, $srcSha, $srcSize, $srcMtime);
             """,
             cancellationToken,
             ("$id", document.Id), ("$title", document.Title), ("$src", document.SourcePdfPath),
             ("$stored", document.StoredPdfPath), ("$sha", document.Sha256Hash), ("$model", document.ModelName),
             ("$conf", document.ConfidenceThreshold), ("$ts", document.IngestedAtUtc.ToString("O")),
-            ("$active", DBNull.Value),
             ("$mode", document.Mode == WorkspaceMode.Project ? "project" : "standard"),
             ("$retain", document.RetainDatabase ? 1 : 0),
-            ("$vp", document.Vocabulary.PrimaryPrefix),
             ("$vps", JsonSerializer.Serialize(document.Vocabulary.DetectedPrefixes, ModelSettingsJsonContext.Default.IReadOnlyListString)),
             ("$vs", document.Vocabulary.NumberingStyle),
             ("$canon", document.SourceCanonicalPath),
@@ -159,17 +157,7 @@ internal static class SqliteWorkspaceMapper
             await conn.OpenAsync(cancellationToken);
             await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
 
-            var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            await using (var checkCmd = conn.CreateCommand())
-            {
-                checkCmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table';";
-                await using var reader = await checkCmd.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken))
-                    tables.Add(reader.GetString(0));
-            }
-            if (!tables.Contains("DocumentMeta")) return null;
-
-            return await LoadDocumentFromOpenConnectionAsync(conn, storageDirectory, tables, cancellationToken);
+            return await LoadDocumentFromOpenConnectionAsync(conn, storageDirectory, cancellationToken);
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -180,7 +168,6 @@ internal static class SqliteWorkspaceMapper
     internal static async Task<PdfDocument?> LoadDocumentFromOpenConnectionAsync(
         SqliteConnection conn,
         string storageDirectory,
-        HashSet<string> tables,
         CancellationToken cancellationToken)
     {
         string id, title, sourcePdf, storedPdf, sha256, modelName;
@@ -201,7 +188,6 @@ internal static class SqliteWorkspaceMapper
                 SELECT Id, Title, SourcePdfPath, StoredPdfPath, Sha256Hash, ModelName, ConfidenceThreshold, IngestedAtUtc,
                        WorkspaceMode,
                        RetainDatabase,
-                       VocabPrimaryPrefix,
                        VocabPrefixesJson,
                        SourceCanonicalPath,
                        SourceSha256,
@@ -224,39 +210,32 @@ internal static class SqliteWorkspaceMapper
             sha256 = reader.GetString(4);
             modelName = reader.GetString(5);
             conf = reader.GetDouble(6);
-            ingestedAt = DateTimeOffset.TryParse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt)
-                ? dt
-                : DateTimeOffset.UtcNow;
+            string rawIngestedAt = reader.GetString(7);
+            if (!DateTimeOffset.TryParse(rawIngestedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out ingestedAt))
+                throw new InvalidDataException($"Invalid IngestedAtUtc '{rawIngestedAt}' in workspace database.");
             workspaceMode = string.Equals(reader.IsDBNull(8) ? "standard" : reader.GetString(8), "project", StringComparison.OrdinalIgnoreCase)
                 ? WorkspaceMode.Project
                 : WorkspaceMode.Standard;
             retainDatabase = !reader.IsDBNull(9) && reader.GetInt32(9) != 0;
 
-            if (!reader.IsDBNull(11))
+            if (!reader.IsDBNull(10))
             {
-                try
-                {
-                    var parsedPrefixes = JsonSerializer.Deserialize(reader.GetString(11), ModelSettingsJsonContext.Default.ListString);
-                    if (parsedPrefixes is { Count: > 0 })
-                        scannedVocabPrefixes.AddRange(parsedPrefixes);
-                }
-                catch { }
+                var parsedPrefixes = JsonSerializer.Deserialize(reader.GetString(10), ModelSettingsJsonContext.Default.ListString);
+                if (parsedPrefixes is { Count: > 0 })
+                    scannedVocabPrefixes.AddRange(parsedPrefixes);
             }
-            if (scannedVocabPrefixes.Count == 0 && !reader.IsDBNull(10) && !string.IsNullOrWhiteSpace(reader.GetString(10)))
-                scannedVocabPrefixes.Add(reader.GetString(10));
 
-            sourceCanonicalPath = reader.IsDBNull(12) ? null : reader.GetString(12);
-            sourceSha256 = reader.IsDBNull(13) ? null : reader.GetString(13);
-            sourceFileSizeBytes = reader.IsDBNull(14) ? null : reader.GetInt64(14);
-            if (!reader.IsDBNull(15) &&
-                DateTimeOffset.TryParse(reader.GetString(15), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedMtime))
+            sourceCanonicalPath = reader.IsDBNull(11) ? null : reader.GetString(11);
+            sourceSha256 = reader.IsDBNull(12) ? null : reader.GetString(12);
+            sourceFileSizeBytes = reader.IsDBNull(13) ? null : reader.GetInt64(13);
+            if (!reader.IsDBNull(14) &&
+                DateTimeOffset.TryParse(reader.GetString(14), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedMtime))
             {
                 sourceLastWriteTimeUtc = parsedMtime;
             }
         }
 
         var pages = new List<PdfPageInfo>();
-        if (tables.Contains("DocumentPages"))
         {
             await using var pagesCmd = conn.CreateCommand();
             pagesCmd.CommandText = "SELECT PageNumber, WidthPts, HeightPts, RotationDegrees FROM DocumentPages ORDER BY PageNumber ASC;";
@@ -266,7 +245,6 @@ internal static class SqliteWorkspaceMapper
         }
 
         var masksByFigure = new Dictionary<string, List<FigureLabelMask>>(StringComparer.Ordinal);
-        if (tables.Contains("DocumentFigureMasks"))
         {
             await using var masksCmd = conn.CreateCommand();
             masksCmd.CommandText = "SELECT FigureId, MaskIndex, BboxX, BboxY, BboxW, BboxH, LabelText, Style, ColorHex, PolygonJson FROM DocumentFigureMasks ORDER BY FigureId ASC, MaskIndex ASC;";
@@ -277,17 +255,15 @@ internal static class SqliteWorkspaceMapper
                 if (!masksByFigure.TryGetValue(figId, out var list))
                     masksByFigure[figId] = list = [];
 
-                FigureLabelMask.TryParseStyle(reader.GetString(7), out var style);
+                string rawStyle = reader.GetString(7);
+                if (!FigureLabelMask.TryParseStyle(rawStyle, out var style))
+                    throw new InvalidDataException($"Unsupported mask style '{rawStyle}' in workspace database.");
                 PolygonRegion? polygon = null;
                 if (!reader.IsDBNull(9))
                 {
-                    try
-                    {
-                        var pts = JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListPdfPoint);
-                        if (pts is { Count: >= 3 })
-                            polygon = new PolygonRegion(pts);
-                    }
-                    catch { }
+                    var pts = JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListPdfPoint);
+                    if (pts is { Count: >= 3 })
+                        polygon = new PolygonRegion(pts);
                 }
                 list.Add(new FigureLabelMask(
                     reader.GetInt32(1),
@@ -300,7 +276,6 @@ internal static class SqliteWorkspaceMapper
         }
 
         var figures = new List<DocumentFigure>();
-        if (tables.Contains("DocumentFigures"))
         {
             await using var figsCmd = conn.CreateCommand();
             figsCmd.CommandText =
@@ -355,13 +330,6 @@ internal static class SqliteWorkspaceMapper
             await using var conn = OpenWorkspaceConnection(dbPath);
             await conn.OpenAsync(cancellationToken);
             await SqliteModelSettingsRepository.ConfigurePragmasAsync(conn, cancellationToken, enableWal: false);
-
-            await using (var checkCmd = conn.CreateCommand())
-            {
-                checkCmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='DocumentTextBlocks';";
-                if (Convert.ToInt32(await checkCmd.ExecuteScalarAsync(cancellationToken)) == 0)
-                    return null;
-            }
 
             var list = new List<DocumentTextBlock>();
             await using var cmd = conn.CreateCommand();

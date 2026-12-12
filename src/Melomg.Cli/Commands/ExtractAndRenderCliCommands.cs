@@ -9,7 +9,7 @@ namespace Melomg.Cli.Commands;
 
 public sealed class ExtractCliCommand : CliCommand
 {
-    private const string UsageText = "extract <addr|pdfPath> [nums|all...] [-o dir] [--format png|jpg] [--dpi 72..600] [--quality 1..100|low|medium|high|max] [--padding 0..100] [--naming number|id] [--include-caption] [--mask-all] [--mask-match pat] [--mask-style solid|blur|pixelate|whiteout] [--mask-color #RRGGBB] [--no-masks] [--meta] [--manifest] [--keep-overlay] [--retain-db] [--offline] [--quiet] [--verbose] [--confidence 0.05..0.99]";
+    private const string UsageText = "extract <addr|pdfPath> [nums|all...] [-o dir] [--format png|jpg] [--dpi 72..600] [--quality 1..100|low|medium|high|max] [--padding 0..100] [--include-caption] [--mask-all] [--mask-match pat] [--mask-style solid|blur|pixelate|whiteout] [--mask-color #RRGGBB] [--no-masks] [--meta] [--manifest] [--keep-overlay] [--retain-db] [--offline] [--quiet] [--verbose] [--confidence 0.05..0.99]";
 
     public ExtractCliCommand()
         : base(new CommandDescriptor(
@@ -26,7 +26,7 @@ public sealed class ExtractCliCommand : CliCommand
             ],
             AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "format", "dpi", "quality", "padding", "naming",
+                "format", "dpi", "quality", "padding",
                 "include-caption", "mask-all", "mask-match", "mask-style", "mask-color",
                 "no-masks", "detect-labels", "tight-bounds", "contour", "meta", "manifest",
                 "keep-overlay", "retain-db", "offline", "quiet", "verbose", "confidence"
@@ -58,8 +58,6 @@ public sealed class ExtractCliCommand : CliCommand
             context.NamedOptions.TryGetValue("quality", out var qualityOpt);
             string? effectiveQuality = !string.IsNullOrWhiteSpace(qualityOpt) ? qualityOpt : savedDefaults.Quality;
             int? effectiveDpi = dpiOpt ?? (string.IsNullOrWhiteSpace(qualityOpt) ? savedDefaults.Dpi : null);
-            context.NamedOptions.TryGetValue("naming", out var namingOpt);
-            string effectiveNaming = !string.IsNullOrWhiteSpace(namingOpt) ? namingOpt : savedDefaults.NamingMode;
             int padding = padOpt ?? savedDefaults.PaddingPx;
             bool includeCaption = context.NamedOptions.ContainsKey("include-caption") || savedDefaults.IncludeCaption;
             bool maskAll = context.NamedOptions.ContainsKey("mask-all");
@@ -113,7 +111,6 @@ public sealed class ExtractCliCommand : CliCommand
                     effectiveMaskStyle,
                     effectiveMaskColor,
                     effectiveQuality,
-                    effectiveNaming,
                     includeMetadata,
                     keepOverlay,
                     retainDb,

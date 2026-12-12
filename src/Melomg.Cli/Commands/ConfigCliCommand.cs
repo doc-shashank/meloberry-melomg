@@ -133,7 +133,7 @@ public sealed class ConfigCliCommand : CliCommand
             if (context.PositionalArgs.Count < 2)
                 return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: melomg config set <key=value> [key=value...]", context.GlobalOptions.Json);
 
-            string? format = null, quality = null, naming = null, maskStyle = null, maskColor = null, maskMode = null, provider = null, textFormat = null;
+            string? format = null, quality = null, maskStyle = null, maskColor = null, maskMode = null, provider = null, textFormat = null;
             int? dpi = null, padding = null;
             bool? includeCaption = null, includeMetadata = null, emitManifest = null, tightBounds = null, extractContour = null;
             bool? preferPolygon = null, autoInstall = null, offline = null, excludeHf = null, deHyphenate = null, normLig = null;
@@ -161,7 +161,6 @@ public sealed class ConfigCliCommand : CliCommand
                         if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int p))
                             return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", $"Invalid paddingPx '{val}'.", context.GlobalOptions.Json);
                         padding = p; break;
-                    case "namingmode": naming = val; break;
                     case "includecaption":
                         if (!TryParseBool(val, out bool ic)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for includeCaption.", context.GlobalOptions.Json);
                         includeCaption = ic; break;
@@ -206,7 +205,7 @@ public sealed class ConfigCliCommand : CliCommand
             }
 
             var res = await updateDefaults.HandleAsync(new UpdateDefaultsCommand(
-                format, dpi, quality, padding, naming,
+                format, dpi, quality, padding,
                 includeCaption, includeMetadata, emitManifest, tightBounds, extractContour,
                 maskStyle, maskColor, maskMode, preferPolygon,
                 provider, autoInstall, offline,
@@ -218,7 +217,7 @@ public sealed class ConfigCliCommand : CliCommand
         private static string FormatDefaults(MelomgDefaultsDto d)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"Extraction:  format={d.Format}, dpi={d.Dpi}, quality={d.Quality}, padding={d.PaddingPx}px, naming={d.NamingMode}");
+            sb.AppendLine($"Extraction:  format={d.Format}, dpi={d.Dpi}, quality={d.Quality}, padding={d.PaddingPx}px");
             sb.AppendLine($"Boundaries:  tightBounds={d.TightBounds}, extractContour={d.ExtractContour}, includeCaption={d.IncludeCaption}, meta={d.IncludeMetadata}, manifest={d.EmitManifest}");
             sb.AppendLine($"Masking:     style={d.MaskStyle}, color={d.MaskColorHex}, mode={d.MaskMode}, preferPolygons={d.PreferPolygonMasks}");
             sb.AppendLine($"Runtime:     provider={d.DefaultProvider}, autoInstall={d.AutoInstallRuntime}, offlineByDefault={d.OfflineByDefault}");

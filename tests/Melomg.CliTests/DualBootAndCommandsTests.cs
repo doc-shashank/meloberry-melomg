@@ -162,14 +162,15 @@ public sealed class DualBootAndCommandsTests
             Assert.True(File.Exists(Path.Combine(outDir, "fig_2.1.png")));
             Assert.Empty(Directory.GetFiles(outDir, "*.meta.json"));
 
-            // 5. Multi-number selector (comma + space) as JPG with quality preset and --naming id
+            // 5. Multi-number selector (comma + space) as JPG with quality preset
             var ext2C = new TestConsole();
             int ext2Code = await CliApplicationRunner.ExecuteAsync(
-                ["--json", "extract", docId, "2.1,2.2", "-o", outDir, "--format", "jpg", "--quality", "80", "--naming", "id"],
+                ["--json", "extract", docId, "2.1,2.2", "-o", outDir, "--format", "jpg", "--quality", "80"],
                 ext2C,
                 appData);
             Assert.Equal(ExitCodes.Success, ext2Code);
-            Assert.Equal(2, Directory.GetFiles(outDir, "Fig_*.jpg").Length);
+            Assert.True(File.Exists(Path.Combine(outDir, "fig_2.1.jpg")));
+            Assert.True(File.Exists(Path.Combine(outDir, "fig_2.2.jpg")));
 
             var ext3C = new TestConsole();
             int ext3Code = await CliApplicationRunner.ExecuteAsync(

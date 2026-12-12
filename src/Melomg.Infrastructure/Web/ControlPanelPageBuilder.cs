@@ -225,10 +225,6 @@ internal static class ControlPanelPageBuilder
               <label>Padding (px, 0–100) <span id="padVal">8</span></label>
               <input type="range" id="defPadding" min="0" max="100" step="1" value="8" />
             </div>
-            <div class="field">
-              <label>File Naming Mode</label>
-              <select id="defNaming"><option value="number">By figure number (fig_2.1.png)</option><option value="id">By figure ID (Fig_....png)</option></select>
-            </div>
           </div>
           <div class="grid-2">
             <div class="toggle-row"><span>Include caption in crop</span><input type="checkbox" id="defIncludeCaption" /></div>
@@ -424,7 +420,6 @@ internal static class ControlPanelPageBuilder
     $("defQuality").value = d.quality;
     $("defDpi").value = d.dpi; $("dpiVal").textContent = d.dpi;
     $("defPadding").value = d.paddingPx; $("padVal").textContent = d.paddingPx;
-    $("defNaming").value = d.namingMode;
     $("defIncludeCaption").checked = d.includeCaption;
     $("defIncludeMeta").checked = d.includeMetadata;
     $("defEmitManifest").checked = d.emitManifest;
@@ -505,7 +500,7 @@ internal static class ControlPanelPageBuilder
     };
   });
 
-  ["defFormat","defQuality","defDpi","defPadding","defNaming","defIncludeCaption","defIncludeMeta","defEmitManifest","defTightBounds","defExtractContour","defMaskStyle","defMaskColor","defMaskMode","defPreferPolygon","defProvider","defAutoInstall","defOffline","defTextFormat","defExcludeHf","defDeHyphenate","defNormLig"].forEach(id => {
+  ["defFormat","defQuality","defDpi","defPadding","defIncludeCaption","defIncludeMeta","defEmitManifest","defTightBounds","defExtractContour","defMaskStyle","defMaskColor","defMaskMode","defPreferPolygon","defProvider","defAutoInstall","defOffline","defTextFormat","defExcludeHf","defDeHyphenate","defNormLig"].forEach(id => {
     $(id).addEventListener("input", () => {
       $("dpiVal").textContent = $("defDpi").value;
       $("padVal").textContent = $("defPadding").value;
@@ -525,7 +520,6 @@ internal static class ControlPanelPageBuilder
         dpi: Number($("defDpi").value),
         quality: $("defQuality").value.trim(),
         paddingPx: Number($("defPadding").value),
-        namingMode: $("defNaming").value,
         includeCaption: $("defIncludeCaption").checked,
         includeMetadata: $("defIncludeMeta").checked,
         emitManifest: $("defEmitManifest").checked,

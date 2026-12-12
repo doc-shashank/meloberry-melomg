@@ -32,14 +32,6 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
             await using var cmd = conn.CreateCommand();
             cmd.CommandText =
                 """
-                CREATE TABLE IF NOT EXISTS ModelSettings (
-                    Id INTEGER PRIMARY KEY CHECK (Id = 1),
-                    ModelName TEXT NOT NULL, ModelPath TEXT NOT NULL, IsBuiltIn INTEGER NOT NULL,
-                    ConfidenceThreshold REAL NOT NULL, IouThreshold REAL NOT NULL,
-                    InputWidth INTEGER NOT NULL, InputHeight INTEGER NOT NULL,
-                    OpsetVersion INTEGER NOT NULL, IrVersion INTEGER NOT NULL,
-                    SupportedClassesJson TEXT NOT NULL, UpdatedAtUtc TEXT NOT NULL
-                );
                 CREATE TABLE IF NOT EXISTS DocumentRegistry (
                     DocumentId TEXT PRIMARY KEY, Title TEXT NOT NULL, PageCount INTEGER NOT NULL, FigureCount INTEGER NOT NULL,
                     ModelName TEXT NOT NULL, ConfidenceThreshold REAL NOT NULL, DbPath TEXT NOT NULL,
@@ -54,10 +46,14 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
                     ModelPath TEXT NOT NULL,
                     EncoderPath TEXT NULL,
                     Enabled INTEGER NOT NULL DEFAULT 1,
+                    IsBuiltIn INTEGER NOT NULL DEFAULT 0,
                     ConfidenceThreshold REAL NOT NULL DEFAULT 0.35,
                     IouThreshold REAL NOT NULL DEFAULT 0.45,
                     InputWidth INTEGER NOT NULL DEFAULT 640,
                     InputHeight INTEGER NOT NULL DEFAULT 640,
+                    OpsetVersion INTEGER NOT NULL DEFAULT 17,
+                    IrVersion INTEGER NOT NULL DEFAULT 9,
+                    SupportedClassesJson TEXT NULL,
                     UpdatedAtUtc TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS DefaultSettings (
@@ -115,7 +111,7 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
             """
             SELECT ModelName, ModelPath, IsBuiltIn, ConfidenceThreshold, IouThreshold,
                    InputWidth, InputHeight, OpsetVersion, IrVersion, SupportedClassesJson
-            FROM ModelSettings WHERE Id = 1;
+            FROM ModelSlots WHERE Role = 'layout' LIMIT 1;
             """;
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -125,8 +121,10 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
         bool isBuiltIn = reader.GetInt32(2) != 0;
         string modelName = reader.GetString(0);
         string modelPath = isBuiltIn ? string.Empty : reader.GetString(1);
-        var classes = JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListString)
-            ?? ["figure", "diagram", "chart"];
+        var classes = reader.IsDBNull(9)
+            ? ["figure", "diagram", "chart"]
+            : JsonSerializer.Deserialize(reader.GetString(9), ModelSettingsJsonContext.Default.ListString)
+                ?? ["figure", "diagram", "chart"];
 
         return OnnxModelProfile.Rehydrate(
             modelName, modelPath, isBuiltIn, reader.GetDouble(3), reader.GetDouble(4),
@@ -143,12 +141,12 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
 
         const string sql =
             """
-            INSERT INTO ModelSettings (
-                Id, ModelName, ModelPath, IsBuiltIn, ConfidenceThreshold, IouThreshold,
+            INSERT INTO ModelSlots (
+                Role, ModelName, ModelPath, EncoderPath, Enabled, IsBuiltIn, ConfidenceThreshold, IouThreshold,
                 InputWidth, InputHeight, OpsetVersion, IrVersion, SupportedClassesJson, UpdatedAtUtc
             )
-            VALUES (1, $name, $path, $builtIn, $conf, $iou, $w, $h, $opset, $ir, $classes, $ts)
-            ON CONFLICT(Id) DO UPDATE SET
+            VALUES ('layout', $name, $path, NULL, 1, $builtIn, $conf, $iou, $w, $h, $opset, $ir, $classes, $ts)
+            ON CONFLICT(Role) DO UPDATE SET
                 ModelName = excluded.ModelName, ModelPath = excluded.ModelPath, IsBuiltIn = excluded.IsBuiltIn,
                 ConfidenceThreshold = excluded.ConfidenceThreshold, IouThreshold = excluded.IouThreshold,
                 InputWidth = excluded.InputWidth, InputHeight = excluded.InputHeight,
@@ -188,7 +186,7 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
         cmd.CommandText =
             """
             SELECT Role, ModelName, ModelPath, EncoderPath, Enabled, ConfidenceThreshold, IouThreshold, InputWidth, InputHeight
-            FROM ModelSlots ORDER BY Role ASC;
+            FROM ModelSlots WHERE Role <> 'layout' ORDER BY Role ASC;
             """;
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -296,7 +294,7 @@ public sealed class SqliteModelSettingsRepository(MelomgStorageOptions options, 
                 return MelomgDefaultsProfile.CreateDefault();
 
             return MelomgDefaultsProfile.Rehydrate(
-                dto.Format, dto.Dpi, dto.Quality, dto.PaddingPx, dto.NamingMode,
+                dto.Format, dto.Dpi, dto.Quality, dto.PaddingPx,
                 dto.IncludeCaption, dto.IncludeMetadata, dto.EmitManifest, dto.TightBounds, dto.ExtractContour,
                 dto.MaskStyle, dto.MaskColorHex, dto.MaskMode, dto.PreferPolygonMasks,
                 dto.DefaultProvider, dto.AutoInstallRuntime, dto.OfflineByDefault,

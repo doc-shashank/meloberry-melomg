@@ -23,7 +23,6 @@ public sealed record ExtractFiguresCommand(
     string? ObfuscateStyle = null,
     string? ObfuscateColorHex = null,
     string? Quality = null,
-    string NamingMode = ExtractionOptions.DefaultNamingMode,
     bool IncludeMetadata = false,
     bool KeepOverlay = false,
     bool RetainDatabase = false,
@@ -74,7 +73,7 @@ public sealed class ExtractFiguresHandler(
         var optionsResult = ExtractionOptions.Create(
             command.Format, command.Dpi, command.PaddingPx, command.IncludeCaption, command.ObfuscateAllLabels,
             command.ObfuscateLabelPatterns, command.IgnoreSavedMasks, command.ObfuscateStyle, command.ObfuscateColorHex,
-            command.Quality, command.IncludeMetadata, command.NamingMode, command.EmitManifest,
+            command.Quality, command.IncludeMetadata, command.EmitManifest,
             command.DetectLabelsOnly, command.TightBounds, command.ExtractContour);
         if (!optionsResult.IsSuccess) return optionsResult.Error!;
 

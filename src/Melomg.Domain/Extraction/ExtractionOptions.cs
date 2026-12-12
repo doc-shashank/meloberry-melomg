@@ -20,7 +20,6 @@ public sealed record ExtractionOptions(
     string ObfuscationColorHex = FigureLabelMask.DefaultSolidColorHex,
     int Quality = ExtractionOptions.DefaultQuality,
     bool IncludeMetadata = false,
-    string NamingMode = ExtractionOptions.DefaultNamingMode,
     bool EmitManifest = false,
     MaskOutputMode MaskMode = MaskOutputMode.Apply,
     bool TightBounds = false,
@@ -29,7 +28,6 @@ public sealed record ExtractionOptions(
     public const int DefaultDpi = 150;
     public const int DefaultPaddingPx = 8;
     public const int DefaultQuality = 90;
-    public const string DefaultNamingMode = "number";
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
 
     public static Result<ExtractionOptions> Create(
@@ -44,7 +42,6 @@ public sealed record ExtractionOptions(
         string? obfuscateColorHex = null,
         string? quality = null,
         bool includeMetadata = false,
-        string? namingMode = null,
         bool emitManifest = false,
         bool detectLabelsOnly = false,
         bool tightBounds = false,
@@ -65,21 +62,16 @@ public sealed record ExtractionOptions(
         if (!string.IsNullOrWhiteSpace(obfuscateColorHex) && !FigureLabelMask.TryNormalizeColorHex(obfuscateColorHex, out resolvedColor))
             return FigureErrors.InvalidColorHex(obfuscateColorHex);
 
-        string resolvedNaming = string.IsNullOrWhiteSpace(namingMode) ? DefaultNamingMode : namingMode.Trim().ToLowerInvariant();
-        if (resolvedNaming is not ("number" or "id"))
-            return FigureErrors.InvalidNamingMode(namingMode ?? string.Empty);
-
         var maskMode = detectLabelsOnly ? MaskOutputMode.MetadataOnly : MaskOutputMode.Apply;
         return new ExtractionOptions(
             normalizedFormat, effectiveDpi, paddingPx, includeCaption, obfuscateAllLabels || detectLabelsOnly,
             ParsePatterns(obfuscateLabelPatterns), ignoreSavedMasks, parsedStyle, resolvedColor, resolvedQuality,
-            includeMetadata, resolvedNaming, emitManifest, maskMode, tightBounds, extractContour);
+            includeMetadata, emitManifest, maskMode, tightBounds, extractContour);
     }
 
     internal static Result<(string Format, int Dpi, int Quality)> ValidateFormatQualityAndDpi(string? format, int? dpi, string? quality)
     {
         var normalizedFormat = string.IsNullOrWhiteSpace(format) ? "png" : format.Trim().ToLowerInvariant();
-        if (normalizedFormat == "jpeg") normalizedFormat = "jpg";
         if (normalizedFormat is not ("png" or "jpg"))
             return FigureErrors.InvalidFormat(format ?? string.Empty);
 

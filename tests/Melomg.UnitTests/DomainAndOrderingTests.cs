@@ -119,7 +119,8 @@ public sealed class DomainAndOrderingTests
         Assert.False(ExtractionOptions.Create("png", 30, 8).IsSuccess);
         Assert.False(ExtractionOptions.Create("jpg", 150, 200).IsSuccess);
 
-        var validJpg = ExtractionOptions.Create("jpeg", 300, 16);
+        Assert.False(ExtractionOptions.Create("jpeg", 300, 16).IsSuccess);
+        var validJpg = ExtractionOptions.Create("jpg", 300, 16);
         Assert.True(validJpg.IsSuccess);
         Assert.Equal("jpg", validJpg.Value.Format);
 

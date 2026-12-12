@@ -225,7 +225,7 @@ public sealed class PngJpegFigureExtractor(
             }
 
             string ext = options.Format == "jpg" ? "jpg" : "png";
-            string baseStem = ResolveUniqueFileStem(figure, options.NamingMode, usedFileNames);
+            string baseStem = ResolveUniqueFileStem(figure, usedFileNames);
             string imagePath = Path.Combine(outputDirectory, $"{baseStem}.{ext}");
             string? metaPath = null;
             byte[] encodedBytes = EncodeBitmap(bitmap, options.Format, options.Dpi, options.Quality);
@@ -523,20 +523,12 @@ public sealed class PngJpegFigureExtractor(
         return list;
     }
 
-    private static string ResolveUniqueFileStem(DocumentFigure figure, string namingMode, HashSet<string> usedFileNames)
+    private static string ResolveUniqueFileStem(DocumentFigure figure, HashSet<string> usedFileNames)
     {
-        string baseStem;
-        if (string.Equals(namingMode, "id", StringComparison.OrdinalIgnoreCase))
-        {
-            baseStem = figure.Id;
-        }
-        else
-        {
-            string safeNum = FigureNumberNormalizer.SanitizeForFileName(figure.FigureNumber);
-            baseStem = !string.IsNullOrWhiteSpace(safeNum)
-                ? $"fig_{safeNum}"
-                : $"fig_p{figure.PageNumber}_i{figure.Index}";
-        }
+        string safeNum = FigureNumberNormalizer.SanitizeForFileName(figure.FigureNumber);
+        string baseStem = !string.IsNullOrWhiteSpace(safeNum)
+            ? $"fig_{safeNum}"
+            : $"fig_p{figure.PageNumber}_i{figure.Index}";
 
         string candidate = baseStem;
         if (!usedFileNames.Add(candidate))

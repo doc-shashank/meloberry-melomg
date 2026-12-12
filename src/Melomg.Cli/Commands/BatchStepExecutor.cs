@@ -39,7 +39,7 @@ public sealed class BatchStepExecutor(
             ["op", "addr", "view", "page", "category", "minConf"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteGetAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["extract"] = new(
-            ["op", "addr", "selectors", "out", "format", "dpi", "padding", "quality", "naming", "includeCaption", "maskAll", "maskMatch", "maskStyle", "maskColor", "noMasks", "detectLabels", "tightBounds", "contour", "meta", "keepOverlay", "retainDb", "offline", "manifest", "quiet", "verbose"],
+            ["op", "addr", "selectors", "out", "format", "dpi", "padding", "quality", "includeCaption", "maskAll", "maskMatch", "maskStyle", "maskColor", "noMasks", "detectLabels", "tightBounds", "contour", "meta", "keepOverlay", "retainDb", "offline", "manifest", "quiet", "verbose"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteExtractAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["text"] = new(
             ["op", "addr", "pages", "format", "includeCaptions", "includeHeaders", "noDehyphenate", "refresh", "out"],
@@ -199,8 +199,6 @@ public sealed class BatchStepExecutor(
         if (!paddingRes.IsSuccess) return paddingRes.Error!;
         var qualityRes = BatchJsonReader.ReadOptionalQuality(elem, "quality", stepPath);
         if (!qualityRes.IsSuccess) return qualityRes.Error!;
-        var namingRes = BatchJsonReader.ReadOptionalString(elem, "naming", stepPath);
-        if (!namingRes.IsSuccess) return namingRes.Error!;
         var includeCaptionRes = BatchJsonReader.ReadOptionalBool(elem, "includeCaption", stepPath);
         if (!includeCaptionRes.IsSuccess) return includeCaptionRes.Error!;
         var maskAllRes = BatchJsonReader.ReadOptionalBool(elem, "maskAll", stepPath);
@@ -239,7 +237,7 @@ public sealed class BatchStepExecutor(
             formatRes.Value ?? "png", dpiRes.Value, paddingRes.Value ?? ExtractionOptions.DefaultPaddingPx,
             includeCaptionRes.Value, maskAllRes.Value, maskMatchRes.Value, noMasksRes.Value,
             maskStyleRes.Value, maskColorRes.Value, qualityRes.Value,
-            namingRes.Value ?? ExtractionOptions.DefaultNamingMode, metaRes.Value, keepOverlayRes.Value,
+            metaRes.Value, keepOverlayRes.Value,
             retainDbRes.Value, offlineRes.Value, context.GlobalOptions.ModelPath,
             EmitManifest: manifestRes.Value, Quiet: quietRes.Value, Verbose: verboseRes.Value, DetectLabelsOnly: detectLabelsRes.Value, TightBounds: tightBoundsRes.Value, ExtractContour: contourRes.Value), context.CancellationToken);
 

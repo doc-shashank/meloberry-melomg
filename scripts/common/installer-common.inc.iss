@@ -10,7 +10,7 @@ const
   MAX_SAFE_PATH_LEN = 32000;
 
 type
-  TInstallMode = (imFresh, imUpdate, imRepair, imDowngrade);
+  TInstallMode = (imFresh, imUpdate, imRepair);
 
 function HasCmdSwitch(SwitchName: string): Boolean;
 var
@@ -88,21 +88,10 @@ begin
        StrToVersion(TargetVersion, TargetPacked) then
     begin
       Cmp := ComparePackedVersion(ExistingPacked, TargetPacked);
-      if Cmp < 0 then
-        OutMode := imUpdate
-      else if Cmp = 0 then
+      if Cmp = 0 then
         OutMode := imRepair
-      else if HasCmdSwitch('/ALLOWDOWNGRADE') then
-        OutMode := imDowngrade
       else
-      begin
-        SuppressibleMsgBox(
-          AppLabel + ' v' + FoundVer + ' is already installed, which is newer than v' + TargetVersion + '.' + #13#10 + #13#10 +
-          'In-place downgrading is blocked to protect your local database and settings. Uninstall the newer version from Windows Settings -> Apps first, or re-run Setup with /ALLOWDOWNGRADE.',
-          mbError, MB_OK, IDOK);
-        Result := False;
-        Exit;
-      end;
+        OutMode := imUpdate;
     end
     else
       OutMode := imRepair;

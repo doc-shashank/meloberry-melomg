@@ -133,15 +133,15 @@ public sealed class OnnxAndPdfIngestionTests
             byte[] pngHeader = await File.ReadAllBytesAsync(pngRes.Value.OutputImagePath);
             Assert.Equal([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], pngHeader[..8]);
 
-            // Opt-in metadata writes <outputStem>.meta.json; namingMode="id" preserves legacy Fig_* filenames
+            // Opt-in metadata writes <outputStem>.meta.json alongside semantic fig_* output
             var pngMetaOutDir = Path.Combine(tempRoot, "out_png_meta");
             var pngMetaRes = await extractor.ExtractFigureAsync(
                 doc,
                 doc.Figures[0],
-                ExtractionOptions.Create("png", 150, 8, includeMetadata: true, namingMode: "id").Value,
+                ExtractionOptions.Create("png", 150, 8, includeMetadata: true).Value,
                 pngMetaOutDir);
             Assert.True(pngMetaRes.IsSuccess);
-            Assert.StartsWith("Fig_20261120_010000_", Path.GetFileName(pngMetaRes.Value.OutputImagePath), StringComparison.Ordinal);
+            Assert.StartsWith("fig_", Path.GetFileName(pngMetaRes.Value.OutputImagePath), StringComparison.Ordinal);
             Assert.NotNull(pngMetaRes.Value.MetadataJsonPath);
             Assert.True(File.Exists(pngMetaRes.Value.MetadataJsonPath));
 
@@ -942,7 +942,7 @@ public sealed class OnnxAndPdfIngestionTests
             Assert.NotNull(analysis.ScannedVocabPrefixes);
             Assert.Contains("Fig.", analysis.ScannedVocabPrefixes!);
 
-            // Verify collision-safe semantic naming (fig_2.1.png, fig_2.1_2.png) vs --naming id (Fig_*.png)
+            // Verify collision-safe semantic naming (fig_2.1.png, fig_2.1_i2.png)
             string wsDir = Path.Combine(tempRoot, "Doc_Sem");
             await engine.InitializeWorkspaceAsync(wsDir);
             var doc = PdfDocument.Create(
@@ -961,10 +961,6 @@ public sealed class OnnxAndPdfIngestionTests
             Assert.Equal(2, batchRes.Value.Count);
             Assert.Equal("fig_2.1.png", Path.GetFileName(batchRes.Value[0].OutputImagePath));
             Assert.Equal("fig_2.1_i2.png", Path.GetFileName(batchRes.Value[1].OutputImagePath));
-
-            var rId = await extractor.ExtractFigureAsync(doc, doc.Figures[0], ExtractionOptions.Create("png", 100, 4, namingMode: "id").Value, outDir);
-            Assert.True(rId.IsSuccess);
-            Assert.Equal("Fig_Sem_1.png", Path.GetFileName(rId.Value.OutputImagePath));
         }
         finally
         {

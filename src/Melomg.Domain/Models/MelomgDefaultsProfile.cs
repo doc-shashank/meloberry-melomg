@@ -16,7 +16,6 @@ public sealed class MelomgDefaultsProfile
         int dpi,
         string quality,
         int paddingPx,
-        string namingMode,
         bool includeCaption,
         bool includeMetadata,
         bool emitManifest,
@@ -38,7 +37,6 @@ public sealed class MelomgDefaultsProfile
         Dpi = dpi;
         Quality = quality;
         PaddingPx = paddingPx;
-        NamingMode = namingMode;
         IncludeCaption = includeCaption;
         IncludeMetadata = includeMetadata;
         EmitManifest = emitManifest;
@@ -61,7 +59,6 @@ public sealed class MelomgDefaultsProfile
     public int Dpi { get; private set; }
     public string Quality { get; private set; }
     public int PaddingPx { get; private set; }
-    public string NamingMode { get; private set; }
     public bool IncludeCaption { get; private set; }
     public bool IncludeMetadata { get; private set; }
     public bool EmitManifest { get; private set; }
@@ -84,7 +81,6 @@ public sealed class MelomgDefaultsProfile
         dpi: ExtractionOptions.DefaultDpi,
         quality: "90",
         paddingPx: ExtractionOptions.DefaultPaddingPx,
-        namingMode: ExtractionOptions.DefaultNamingMode,
         includeCaption: false,
         includeMetadata: false,
         emitManifest: false,
@@ -103,7 +99,7 @@ public sealed class MelomgDefaultsProfile
         normalizeLigatures: true);
 
     public static MelomgDefaultsProfile Rehydrate(
-        string? format, int dpi, string? quality, int paddingPx, string? namingMode,
+        string? format, int dpi, string? quality, int paddingPx,
         bool includeCaption, bool includeMetadata, bool emitManifest, bool tightBounds, bool extractContour,
         string? maskStyle, string? maskColorHex, string? maskMode, bool preferPolygonMasks,
         string? defaultProvider, bool autoInstallRuntime, bool offlineByDefault,
@@ -111,7 +107,7 @@ public sealed class MelomgDefaultsProfile
     {
         var profile = CreateDefault();
         _ = profile.ApplyPatch(
-            format, dpi, quality, paddingPx, namingMode,
+            format, dpi, quality, paddingPx,
             includeCaption, includeMetadata, emitManifest, tightBounds, extractContour,
             maskStyle, maskColorHex, maskMode, preferPolygonMasks,
             defaultProvider, autoInstallRuntime, offlineByDefault,
@@ -124,7 +120,6 @@ public sealed class MelomgDefaultsProfile
         int? dpi = null,
         string? quality = null,
         int? paddingPx = null,
-        string? namingMode = null,
         bool? includeCaption = null,
         bool? includeMetadata = null,
         bool? emitManifest = null,
@@ -165,14 +160,6 @@ public sealed class MelomgDefaultsProfile
         int nextPadding = paddingPx ?? PaddingPx;
         if (nextPadding is < 0 or > 100)
             return FigureErrors.InvalidPadding(nextPadding);
-
-        string nextNaming = NamingMode;
-        if (!string.IsNullOrWhiteSpace(namingMode))
-        {
-            nextNaming = namingMode.Trim().ToLowerInvariant();
-            if (nextNaming is not ("number" or "id"))
-                return FigureErrors.InvalidNamingMode(namingMode);
-        }
 
         var nextMaskStyle = MaskStyle;
         if (!string.IsNullOrWhiteSpace(maskStyle))
@@ -217,7 +204,6 @@ public sealed class MelomgDefaultsProfile
         Dpi = nextDpi;
         Quality = nextQuality;
         PaddingPx = nextPadding;
-        NamingMode = nextNaming;
         if (includeCaption.HasValue) IncludeCaption = includeCaption.Value;
         if (includeMetadata.HasValue) IncludeMetadata = includeMetadata.Value;
         if (emitManifest.HasValue) EmitManifest = emitManifest.Value;

@@ -125,7 +125,6 @@ public sealed class SpecCliCommand : CliCommand
               --quality low|medium|high|max|1..100  (presets set default DPI: low=96, medium=150, high=240, max=300)
               --dpi 72..600             (overrides preset DPI)
               --padding 0..100          (default 8 px)
-              --naming number|id        (default number -> fig_<num>.<ext>; id -> Fig_<d/t>.<ext>)
               --include-caption         (include matched caption in crop)
               --mask-all                (redact all detected text labels inside figure)
               --mask-match <patterns>   (comma-separated literal/glob/regex patterns, 250ms timeout)

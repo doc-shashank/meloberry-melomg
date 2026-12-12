@@ -7,7 +7,7 @@ Stateless, AI-agent-first PDF image/diagram crop extractor complementing the Mel
 ## Guarantees
 
 - **Images & Diagrams Only**: Supports ONLY `figure`, `diagram`, and `chart`. Tables, borderless `booktabs` tables, formulas, and shaded/bordered callout boxes cannot be represented, stored, or extracted.
-- **Crop-Only Extraction**: Never dumps raw embedded `/Image` streams; always raster-renders PDF page regions via `Windows.Data.Pdf` with configurable `--quality` and `--dpi`.
+- **Crop-Only Extraction**: Never dumps raw embedded `/Image` streams; always raster-renders PDF page regions via `PDFiumCore` with configurable `--quality` and `--dpi`.
 - **Stateless, Non-Interactive & Safe**: Bare `melomg` prints the `prime` grammar card and exits `0`. `rm` removes only melomg workspace artifacts (`Doc_*.db`, WAL/SHM sidecars, `.qa_overlays`, generated `page_*` / `fig_*` / `Fig_*` / `manifest.json` files, and empty directories) and never deletes source PDFs or unrelated user files.
 - **Strict JSON & CLI Contracts**: `--json` keeps `stdout` strictly for valid success envelopes (`{"success":true,"data":...}`)—including `<cmd> --help --json`—and routes all errors (including failed `check --json` with `error.details`) to `stderr` (`{"success":false,"error":...}`). Cross-command flags, unknown single-dash flags, and wrong-typed `batch` JSON fields fail fast with exit `2`.
 

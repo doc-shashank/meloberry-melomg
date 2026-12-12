@@ -17,12 +17,13 @@ Enforced by `Melomg.ArchitectureTests`: `Domain` has zero dependencies and stric
 
 ### Document SQLite Database (`Doc_<d/t>.db`)
 
-- `DocumentMeta`: `Id`, `Title`, `SourcePdfPath`, `StoredPdfPath`, `Sha256Hash`, `ModelName`, `ConfidenceThreshold`, `IngestedAtUtc`, `ActiveFigureId`, `WorkspaceMode`, `RetainDatabase`, `VocabPrimaryPrefix`, `VocabPrefixesJson`, `VocabNumberingStyle`, `SourceCanonicalPath`, `SourceSha256`, `SourceFileSizeBytes`, `SourceLastWriteTimeUtc`
+- `DocumentMeta`: `Id`, `Title`, `SourcePdfPath`, `StoredPdfPath`, `Sha256Hash`, `ModelName`, `ConfidenceThreshold`, `IngestedAtUtc`, `WorkspaceMode`, `RetainDatabase`, `VocabPrefixesJson`, `VocabNumberingStyle`, `SourceCanonicalPath`, `SourceSha256`, `SourceFileSizeBytes`, `SourceLastWriteTimeUtc`
 - `DocumentPages`: `PageNumber`, `WidthPts`, `HeightPts`, `RotationDegrees`
 - `DocumentFigures`: `Id`, `SortIndex`, `PageNumber`, `PageFigureIndex`, `Category`, `BboxX..H`, `Confidence`, `Caption`, `Label`, `Source`, `LastExtractedPath`, `CaptionBboxX..H`, `VocabPrefix`, `FigureNumber`, `NormalizedNumber`
-- `DocumentFigureMasks`: `FigureId`, `MaskIndex`, `BboxX..H`, `LabelText`, `Style`, `ColorHex`
+- `DocumentFigureMasks`: `FigureId`, `MaskIndex`, `BboxX..H`, `LabelText`, `Style`, `ColorHex`, `PolygonJson`
+- `DocumentTextBlocks`: `BlockIndex`, `PageNumber`, `Kind`, `HeadingLevel`, `Text`, `BboxX..H`, `FontSize`, `IsBold`, `IsItalic`
 
-Legacy DB rows with removed categories (`table`, `formula`) are skipped cleanly on rehydration, and remaining figures are re-indexed contiguously (`1..N`) with cleared `FigureNumber` values preserved across reloads.
+Unsupported figure categories or malformed persisted rows fail fast with `InvalidDataException` on workspace load.
 
 ## 3. Concurrency, Cleanup & Integrity Guarantees
 

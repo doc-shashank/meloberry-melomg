@@ -47,7 +47,6 @@ public static class FigureErrors
     public static Error InvalidDpi(int dpi) => new("Figure.InvalidDpi", $"DPI {dpi} must be within [72..600].", ErrorType.Validation);
     public static Error InvalidPadding(int paddingPx) => new("Figure.InvalidPadding", $"Padding {paddingPx} px must be within [0..100].", ErrorType.Validation);
     public static Error InvalidQuality(string raw) => new("Figure.InvalidQuality", $"Image quality '{raw}' must be an integer in [1..100] or one of: low, medium, high, max.", ErrorType.Validation);
-    public static Error InvalidNamingMode(string raw) => new("Figure.InvalidNamingMode", $"Naming mode '{raw}' must be 'number' or 'id'.", ErrorType.Validation);
     public static Error InvalidAddress(string addr, string reason) => new("Figure.InvalidAddress", $"Invalid address '{addr}': {reason}", ErrorType.Validation);
     public static Error NoFiguresMatch(string target) => new("Document.EmptyFigures", $"No figures matched extraction target '{target}'.", ErrorType.Conflict);
     public static Error InvalidObfuscationStyle(string raw) => new("Figure.InvalidObfuscationStyle", $"Obfuscation style '{raw}' is unsupported. Use solid, blur, pixelate, or whiteout.", ErrorType.Validation);
