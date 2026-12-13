@@ -39,13 +39,13 @@ public sealed record FigureFullDto(
     int PageFigureIndex,
     string Category,
     double Confidence,
-    BoundingBox BoundingBox,
+    BoundingBox BoundingBoxPts,
     string Source,
     string Label,
     string? VocabPrefix,
     string? FigureNumber,
     string? Caption,
-    BoundingBox? CaptionBoundingBox,
+    BoundingBox? CaptionBoundingBoxPts,
     string? LastExtractedPath);
 
 public sealed record FigureAnomalyDto(

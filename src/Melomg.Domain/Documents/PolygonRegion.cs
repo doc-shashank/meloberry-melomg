@@ -88,15 +88,9 @@ public sealed record PolygonRegion(IReadOnlyList<PdfPoint> Points)
                     {
                         pts.Add(new PdfPoint(x, y));
                     }
-                    else if (item.ValueKind == JsonValueKind.Object &&
-                             item.TryGetProperty("x", out var xEl) && xEl.TryGetDouble(out double ox) &&
-                             item.TryGetProperty("y", out var yEl) && yEl.TryGetDouble(out double oy))
-                    {
-                        pts.Add(new PdfPoint(ox, oy));
-                    }
                     else
                     {
-                        return FigureErrors.InvalidBoundingBox("Each polygon vertex must be [x, y] or {\"x\": ..., \"y\": ...}.");
+                        return FigureErrors.InvalidBoundingBox("Each polygon vertex must be a [x, y] pair.");
                     }
                 }
                 return Create(pts);

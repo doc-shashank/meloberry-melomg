@@ -50,7 +50,7 @@ public sealed record AddManualFigureResponse(
     int PageNumber,
     string Category,
     string? FigureNumber,
-    BoundingBox BoundingBox);
+    BoundingBox BoundingBoxPts);
 
 public sealed class AddManualFigureHandler(IDocumentWorkspaceRepository repository, IIdGenerator idGenerator)
 {
@@ -102,7 +102,7 @@ public sealed record PatchTargetResponse(
     string? Label = null,
     string? FigureNumber = null,
     string? Caption = null,
-    BoundingBox? BoundingBox = null,
+    BoundingBox? BoundingBoxPts = null,
     DocumentVocabularyDto? Vocab = null);
 
 public sealed class PatchTargetHandler(AddressResolver resolver, IDocumentWorkspaceRepository repository)
@@ -203,7 +203,7 @@ public sealed class PatchTargetHandler(AddressResolver resolver, IDocumentWorksp
             Label: fig.Label,
             FigureNumber: fig.FigureNumber,
             Caption: fig.Caption,
-            BoundingBox: fig.BoundingBox,
+            BoundingBoxPts: fig.BoundingBox,
             Vocab: DocumentVocabularyDto.FromDomain(doc.Vocabulary));
     }
 }

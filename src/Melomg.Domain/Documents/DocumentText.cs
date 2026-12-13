@@ -41,7 +41,6 @@ public sealed record DocumentTextExtractionOptions(
         bool normalizeLigatures = true)
     {
         string normalizedFormat = string.IsNullOrWhiteSpace(format) ? "markdown" : format.Trim().ToLowerInvariant();
-        if (normalizedFormat == "md") normalizedFormat = "markdown";
         if (normalizedFormat is not ("markdown" or "json"))
             return new Error("Text.InvalidFormat", $"Text output format '{format}' must be 'markdown' or 'json'.", ErrorType.Validation);
 

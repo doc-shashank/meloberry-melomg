@@ -196,7 +196,7 @@ public sealed class GetCliCommand : CliCommand
                 foreach (var fig in v.FullFigures)
                 {
                     string cap = string.IsNullOrWhiteSpace(fig.Caption) ? "" : $"  \"{fig.Caption}\"";
-                    sb.AppendLine($"  [{fig.Index}] {fig.FigureId}  num={fig.FigureNumber ?? "-"}  p{fig.PageNumber}  {fig.Category,-7}  conf={fig.Confidence:F2}  bbox=({fig.BoundingBox.X:F1},{fig.BoundingBox.Y:F1},{fig.BoundingBox.Width:F1},{fig.BoundingBox.Height:F1}){cap}");
+                    sb.AppendLine($"  [{fig.Index}] {fig.FigureId}  num={fig.FigureNumber ?? "-"}  p{fig.PageNumber}  {fig.Category,-7}  conf={fig.Confidence:F2}  bbox=({fig.BoundingBoxPts.X:F1},{fig.BoundingBoxPts.Y:F1},{fig.BoundingBoxPts.Width:F1},{fig.BoundingBoxPts.Height:F1}){cap}");
                 }
             }
 
