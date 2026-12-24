@@ -1,8 +1,8 @@
-using Melomg.Domain.Common;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Extraction;
+using Melomg.Domain.Kernel;
 using Melomg.Domain.Models;
-using Melomg.Infrastructure.Pdf;
+using Melomg.Infrastructure.PdfAnalysis;
 using Xunit;
 
 namespace Melomg.UnitTests;

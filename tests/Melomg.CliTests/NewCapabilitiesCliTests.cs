@@ -2,7 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Melomg.Application.Abstractions;
+using Melomg.Application.Configuration;
 using Melomg.Cli.Abstractions;
 using Melomg.Cli.Hosting;
 using Microsoft.Extensions.DependencyInjection;

@@ -26,7 +26,7 @@ public sealed class Phase36ContractTests
             var data = doc.RootElement.GetProperty("data");
             var version = data.GetProperty("version").GetString();
             Assert.Matches(@"^\d+\.\d+\.\d+", version ?? string.Empty);
-            Assert.Equal(Melomg.Domain.Common.MelomgVersion.Current, version);
+            Assert.Equal(Melomg.Domain.Kernel.MelomgVersion.Current, version);
 
             var caps = data.GetProperty("capabilities").EnumerateArray().Select(e => e.GetString()).ToArray();
             Assert.Contains("extract.naturalQuery", caps);

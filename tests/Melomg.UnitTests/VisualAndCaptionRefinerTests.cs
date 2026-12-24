@@ -1,6 +1,6 @@
-using Melomg.Application.Abstractions;
+using Melomg.Application.Kernel;
 using Melomg.Domain.Documents;
-using Melomg.Infrastructure.Pdf;
+using Melomg.Infrastructure.PdfAnalysis;
 using Xunit;
 
 namespace Melomg.UnitTests;

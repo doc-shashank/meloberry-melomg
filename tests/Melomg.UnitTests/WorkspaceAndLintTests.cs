@@ -1,10 +1,11 @@
 using Melomg.Application;
-using Melomg.Application.Abstractions;
-using Melomg.Application.UseCases.Diagnostics;
-using Melomg.Application.UseCases.Documents;
-using Melomg.Application.UseCases.Extraction;
+using Melomg.Application.Documents;
+using Melomg.Application.Extraction;
+using Melomg.Application.Kernel;
+using Melomg.Application.Orchestration;
 using Melomg.Domain.Documents;
 using Melomg.Infrastructure;
+using Melomg.Infrastructure.Kernel;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;

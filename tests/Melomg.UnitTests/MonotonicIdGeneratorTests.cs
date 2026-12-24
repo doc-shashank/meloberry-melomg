@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using Melomg.Infrastructure.Services;
+using Melomg.Infrastructure.Kernel;
 using Xunit;
 
 namespace Melomg.UnitTests;

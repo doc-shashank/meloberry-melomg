@@ -1,10 +1,10 @@
-using Melomg.Application.Addressing;
+using Melomg.Application.Documents;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Extraction;
 using Melomg.Domain.Models;
-using Melomg.Infrastructure;
-using Melomg.Infrastructure.Onnx;
-using Melomg.Infrastructure.Persistence;
+using Melomg.Infrastructure.Documents;
+using Melomg.Infrastructure.Kernel;
+using Melomg.Infrastructure.Models;
 using Xunit;
 
 namespace Melomg.UnitTests;
@@ -164,8 +164,8 @@ public sealed class FigureQueryParserAndDedupTests
 
             var storageOpts = new MelomgStorageOptions { AppDataDirectory = appData };
             var workingDir = new WorkingDirectoryProvider();
-            var settingsRepo = new SqliteModelSettingsRepository(storageOpts, new OnnxProtobufEngine());
-            var wsRepo = new SqliteDocumentWorkspaceRepository(settingsRepo, workingDir);
+            var settingsDb = new SqliteSettingsDatabase(storageOpts);
+            var wsRepo = new SqliteDocumentWorkspaceRepository(settingsDb, workingDir);
 
             string originalSha = "1111111111111111111111111111111111111111111111111111111111111111";
             string modifiedSha = "2222222222222222222222222222222222222222222222222222222222222222";

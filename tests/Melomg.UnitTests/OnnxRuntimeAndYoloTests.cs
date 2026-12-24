@@ -2,14 +2,15 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using Melomg.Application.Abstractions;
-using Melomg.Application.UseCases.Models;
+using Melomg.Application.Documents;
+using Melomg.Application.Kernel;
+using Melomg.Application.Models;
+using Melomg.Application.PdfAnalysis;
 using Melomg.Domain.Documents;
-using Melomg.Infrastructure;
-using Melomg.Infrastructure.Onnx;
-using Melomg.Infrastructure.Pdf;
-using Melomg.Infrastructure.Persistence;
-using Melomg.Infrastructure.Services;
+using Melomg.Infrastructure.Documents;
+using Melomg.Infrastructure.Kernel;
+using Melomg.Infrastructure.Models;
+using Melomg.Infrastructure.PdfAnalysis;
 using Xunit;
 
 namespace Melomg.UnitTests;
@@ -55,13 +56,15 @@ public sealed class OnnxRuntimeAndYoloTests
             var onnxEngine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rtManager = new OnnxRuntimeManager(opts, onnxEngine, sessionHost);
-            var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
+            var settingsDb = new SqliteSettingsDatabase(opts);
+            var settingsRepo = new SqliteModelSettingsRepository(settingsDb, onnxEngine);
+            var workingDir = new WorkingDirectoryProvider();
 
             var initial = await rtManager.GetStatusAsync();
             Assert.False(initial.IsInstalled);
             Assert.Equal("managed-fallback", initial.ActiveInferenceEngine);
 
-            var installHandler = new InstallRuntimeHandler(rtManager, settingsRepo, onnxEngine);
+            var installHandler = new InstallRuntimeHandler(rtManager, settingsRepo, onnxEngine, workingDir);
             var progress = new List<string>();
             var installRes = await installHandler.HandleAsync(new InstallRuntimeCommand("directml", IncludeModel: true), progress.Add);
 
@@ -83,7 +86,7 @@ public sealed class OnnxRuntimeAndYoloTests
             Assert.Equal(Path.GetFullPath(opts.PretrainedModelPath), Path.GetFullPath(activeProfile.ModelPath));
 
             // KeepModel=true removes runtime binaries while preserving downloaded model
-            var uninstallHandler = new UninstallRuntimeHandler(rtManager, settingsRepo);
+            var uninstallHandler = new UninstallRuntimeHandler(rtManager, settingsRepo, workingDir);
             var keepRes = await uninstallHandler.HandleAsync(new UninstallRuntimeCommand(KeepModel: true));
             Assert.True(keepRes.IsSuccess);
             Assert.True(keepRes.Value.RemovedRuntime);
@@ -134,7 +137,9 @@ public sealed class OnnxRuntimeAndYoloTests
             var onnxEngine = new OnnxProtobufEngine();
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rtManager = new OnnxRuntimeManager(opts, onnxEngine, sessionHost);
-            var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
+            var settingsDb = new SqliteSettingsDatabase(opts);
+            var settingsRepo = new SqliteModelSettingsRepository(settingsDb, onnxEngine);
+            var workingDir = new WorkingDirectoryProvider();
 
             // Auto-install attempt on network failure degrades gracefully to managed-fallback without throwing
             var ensureStatus = await rtManager.EnsureReadyForInferenceAsync(allowAutoInstall: true);
@@ -143,7 +148,7 @@ public sealed class OnnxRuntimeAndYoloTests
             Assert.Contains("offline", ensureStatus.DiagnosticMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
             // Invalid provider returns validation error cleanly
-            var installHandler = new InstallRuntimeHandler(rtManager, settingsRepo, onnxEngine);
+            var installHandler = new InstallRuntimeHandler(rtManager, settingsRepo, onnxEngine, workingDir);
             var badRes = await installHandler.HandleAsync(new InstallRuntimeCommand("vulkan"));
             Assert.False(badRes.IsSuccess);
             Assert.Equal("Runtime.InvalidProvider", badRes.Error!.Code);
@@ -352,8 +357,8 @@ public sealed class OnnxRuntimeAndYoloTests
                 analyzeRes.Value.EffectiveConfidenceThreshold,
                 DateTimeOffset.UtcNow,
                 analyzeRes.Value.Pages).Value;
-            var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
-            var repo = new SqliteDocumentWorkspaceRepository(settingsRepo, new WorkingDirectoryProvider());
+            var settingsDb = new SqliteSettingsDatabase(opts);
+            var repo = new SqliteDocumentWorkspaceRepository(settingsDb, new WorkingDirectoryProvider());
             await repo.SaveDocumentAsync(docObj);
             await File.WriteAllTextAsync(Path.Combine(projDir, "Doc_corrupt.db"), "not-a-sqlite-db");
             var scanned = await repo.FindDocumentInDirectoryAsync(projDir);
@@ -512,8 +517,8 @@ public sealed class OnnxRuntimeAndYoloTests
             await File.WriteAllBytesAsync(userPdf, BuildRotatedOctalPdfBytes());
             await File.WriteAllTextAsync(userNotes, "keep me");
 
-            var settingsRepo = new SqliteModelSettingsRepository(unpinnedOpts, onnxEngine);
-            var repo = new SqliteDocumentWorkspaceRepository(settingsRepo, new WorkingDirectoryProvider());
+            var settingsDb = new SqliteSettingsDatabase(unpinnedOpts);
+            var repo = new SqliteDocumentWorkspaceRepository(settingsDb, new WorkingDirectoryProvider());
             var doc = PdfDocument.Create(
                 "Doc_safe_rm", "Safe RM", userPdf, userPdf,
                 Sha256Hex(await File.ReadAllBytesAsync(userPdf)),

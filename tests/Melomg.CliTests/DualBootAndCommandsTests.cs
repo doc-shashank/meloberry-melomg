@@ -71,14 +71,14 @@ public sealed class DualBootAndCommandsTests
                 Assert.False(doc2.RootElement.TryGetProperty("error", out _));
                 var data = doc2.RootElement.GetProperty("data");
                 Assert.Equal("melomg", data.GetProperty("tool").GetString());
-                Assert.Equal(Melomg.Domain.Common.MelomgVersion.Current, data.GetProperty("version").GetString());
+                Assert.Equal(Melomg.Domain.Kernel.MelomgVersion.Current, data.GetProperty("version").GetString());
             }
 
             var primeJsonConsole = new TestConsole();
             Assert.Equal(ExitCodes.Success, await CliApplicationRunner.ExecuteAsync(["prime"], primeJsonConsole));
             using (var docPrime = JsonDocument.Parse(primeJsonConsole.StandardOutput.TrimEnd('\r', '\n')))
             {
-                Assert.Equal(Melomg.Domain.Common.MelomgVersion.Current, docPrime.RootElement.GetProperty("data").GetProperty("version").GetString());
+                Assert.Equal(Melomg.Domain.Kernel.MelomgVersion.Current, docPrime.RootElement.GetProperty("data").GetProperty("version").GetString());
             }
 
             Environment.SetEnvironmentVariable("MELOMG_AGENT", null);

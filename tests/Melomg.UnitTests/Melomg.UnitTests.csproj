@@ -17,9 +17,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Melomg.Domain\Melomg.Domain.csproj" />
-    <ProjectReference Include="..\..\src\Melomg.Application\Melomg.Application.csproj" />
-    <ProjectReference Include="..\..\src\Melomg.Infrastructure\Melomg.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\core\Melomg.Domain\Melomg.Domain.csproj" />
+    <ProjectReference Include="..\..\src\core\Melomg.Application\Melomg.Application.csproj" />
+    <ProjectReference Include="..\..\src\core\Melomg.Infrastructure\Melomg.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

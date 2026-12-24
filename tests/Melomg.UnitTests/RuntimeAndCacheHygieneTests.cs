@@ -3,15 +3,17 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Melomg.Application;
-using Melomg.Application.Abstractions;
-using Melomg.Application.UseCases.Diagnostics;
-using Melomg.Application.UseCases.Extraction;
-using Melomg.Application.UseCases.Models;
+using Melomg.Application.Documents;
+using Melomg.Application.Extraction;
+using Melomg.Application.Kernel;
+using Melomg.Application.Models;
+using Melomg.Application.Orchestration;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Models;
 using Melomg.Infrastructure;
-using Melomg.Infrastructure.Onnx;
-using Melomg.Infrastructure.Persistence;
+using Melomg.Infrastructure.Documents;
+using Melomg.Infrastructure.Kernel;
+using Melomg.Infrastructure.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -94,11 +96,10 @@ public sealed class RuntimeAndCacheHygieneTests
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var wd = new WorkingDirectoryProvider();
-            var onnxEngine = new OnnxProtobufEngine();
-            var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
+            var settingsDb = new SqliteSettingsDatabase(opts);
             var qaStore = new FileSystemQaOverlayStore();
-            var repo = new SqliteDocumentWorkspaceRepository(settingsRepo, wd, qaStore);
-            var cacheStore = new DocumentCacheStore(opts, settingsRepo, qaStore);
+            var repo = new SqliteDocumentWorkspaceRepository(settingsDb, wd, qaStore);
+            var cacheStore = new DocumentCacheStore(opts, settingsDb, qaStore);
 
             string userPdf = Path.Combine(tempRoot, "book.pdf");
             await File.WriteAllTextAsync(userPdf, "%PDF-1.4\n");
@@ -246,11 +247,10 @@ public sealed class RuntimeAndCacheHygieneTests
 
             var opts = new MelomgStorageOptions { AppDataDirectory = Path.Combine(tempRoot, "appdata") };
             var wd = new WorkingDirectoryProvider();
-            var onnxEngine = new OnnxProtobufEngine();
-            var settingsRepo = new SqliteModelSettingsRepository(opts, onnxEngine);
+            var settingsDb = new SqliteSettingsDatabase(opts);
             var qaStore = new FileSystemQaOverlayStore();
-            var repo = new SqliteDocumentWorkspaceRepository(settingsRepo, wd, qaStore);
-            var cacheStore = new DocumentCacheStore(opts, settingsRepo, qaStore);
+            var repo = new SqliteDocumentWorkspaceRepository(settingsDb, wd, qaStore);
+            var cacheStore = new DocumentCacheStore(opts, settingsDb, qaStore);
 
             // Missing source PDF entry
             string missingPdf = Path.Combine(tempRoot, "deleted_book.pdf");

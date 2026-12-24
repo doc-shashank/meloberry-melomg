@@ -1,5 +1,5 @@
 using System.Text;
-using Melomg.Infrastructure.Pdf;
+using Melomg.Infrastructure.PdfAnalysis;
 using Xunit;
 
 namespace Melomg.UnitTests;

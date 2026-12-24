@@ -1,13 +1,16 @@
 using System.IO.Compression;
 using System.Text;
-using Melomg.Application.Abstractions;
+using Melomg.Application.Extraction;
+using Melomg.Application.Kernel;
+using Melomg.Application.Models;
+using Melomg.Application.PdfAnalysis;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Extraction;
 using Melomg.Domain.Models;
-using Melomg.Infrastructure;
 using Melomg.Infrastructure.Extraction;
-using Melomg.Infrastructure.Onnx;
-using Melomg.Infrastructure.Pdf;
+using Melomg.Infrastructure.Kernel;
+using Melomg.Infrastructure.Models;
+using Melomg.Infrastructure.PdfAnalysis;
 using Xunit;
 
 namespace Melomg.UnitTests;
@@ -1208,10 +1211,10 @@ public sealed class OnnxAndPdfIngestionTests
 
     private sealed class SpyPdfPageRenderer(SpyRenderSession session) : IPdfPageRenderer
     {
-        public Task<Melomg.Domain.Common.Result<IPdfRenderSession>> OpenSessionAsync(
+        public Task<Melomg.Domain.Kernel.Result<IPdfRenderSession>> OpenSessionAsync(
             string pdfPath,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Melomg.Domain.Common.Result<IPdfRenderSession>.Success(session));
+            Task.FromResult(Melomg.Domain.Kernel.Result<IPdfRenderSession>.Success(session));
     }
 
     private sealed class SpyRenderSession(int pageCount) : IPdfRenderSession
@@ -1220,13 +1223,13 @@ public sealed class OnnxAndPdfIngestionTests
         public string RenderEngine => "pdfium";
         public int DisposeCount { get; private set; }
 
-        public Task<Melomg.Domain.Common.Result<RenderedRgbBitmap>> RenderPageAsync(
+        public Task<Melomg.Domain.Kernel.Result<RenderedRgbBitmap>> RenderPageAsync(
             int pageNumber,
             int dpi,
             CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("RenderPageAsync should not be reached in pre-loop failure test.");
 
-        public Task<Melomg.Domain.Common.Result<RenderedRgbBitmap>> RenderRegionAsync(
+        public Task<Melomg.Domain.Kernel.Result<RenderedRgbBitmap>> RenderRegionAsync(
             int pageNumber,
             PdfPageInfo pageInfo,
             BoundingBox regionPts,
@@ -1261,13 +1264,13 @@ public sealed class OnnxAndPdfIngestionTests
                 Files: []));
         }
 
-        public Task<Melomg.Domain.Common.Result<OnnxRuntimeStatus>> InstallAsync(
+        public Task<Melomg.Domain.Kernel.Result<OnnxRuntimeStatus>> InstallAsync(
             OnnxRuntimeInstallRequest request,
             Action<string>? onProgress = null,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<Melomg.Domain.Common.Result<OnnxRuntimeUninstallResult>> UninstallAsync(
+        public Task<Melomg.Domain.Kernel.Result<OnnxRuntimeUninstallResult>> UninstallAsync(
             bool keepModel = false,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

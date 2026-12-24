@@ -1,0 +1,264 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Melomg.Application.Documents;
+using Melomg.Cli.Abstractions;
+using Melomg.Domain.Documents;
+using Melomg.Domain.Kernel;
+
+namespace Melomg.Cli.Commands;
+
+public sealed class PatchCliCommand : CliCommand
+{
+    private const string UsageText = "patch <addr> [file|-] [--set k=v]... [--move <idx>:<shift|exchange>]";
+
+    public PatchCliCommand()
+        : base(new CommandDescriptor(
+            Verb: "patch",
+            Usage: UsageText,
+            Description: "Updates document title or figure bbox, caption, label, number, category, or order.",
+            HandlerType: typeof(Handler),
+            Examples:
+            [
+                "melomg patch Doc_2026... --set title=\"Cell Biology\"",
+                "melomg patch Doc_2026...#2.1 --set category=diagram --set label=\"Fig. 2.1\"",
+                "melomg patch Doc_2026...#f2 --move 1:shift"
+            ],
+            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "set", "move" }))
+    {
+    }
+
+    public sealed class Handler(PatchTargetHandler useCase) : ICommandHandler
+    {
+        public async Task<int> InvokeAsync(CliInvocationContext context)
+        {
+            if (context.PositionalArgs.Count < 1 || context.PositionalArgs.Count > 2)
+                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Usage: {UsageText}", context.GlobalOptions.Json);
+
+            string address = context.PositionalArgs[0];
+            string? title = null;
+            BoundingBox? bbox = null;
+            string? caption = null;
+            string? label = null;
+            string? num = null;
+            string? category = null;
+            int? moveIndex = null;
+            ReorderMode? moveMode = null;
+
+            if (context.PositionalArgs.Count == 2)
+            {
+                var readRes = await CliCommandHelpers.ReadFileOrStdinAsync(context.PositionalArgs[1], context.Console, context.CancellationToken);
+                if (!readRes.IsSuccess) return readRes.ToExitCode(context.Console, context.GlobalOptions.Json);
+
+                if (!TryParsePatchJson(readRes.Value, out var jsonInput, out var jsonErr))
+                    return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", jsonErr!, context.GlobalOptions.Json);
+
+                title = jsonInput!.Title;
+                caption = jsonInput.Caption;
+                label = jsonInput.Label;
+                num = jsonInput.Num;
+                category = jsonInput.Category;
+
+                if (jsonInput.Bbox is not null)
+                {
+                    if (jsonInput.Bbox.Length != 4)
+                        return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", "'bbox' must be a 4-element array [x, y, width, height].", context.GlobalOptions.Json, path: "bbox");
+                    bbox = new BoundingBox(jsonInput.Bbox[0], jsonInput.Bbox[1], jsonInput.Bbox[2], jsonInput.Bbox[3]);
+                }
+
+                if (!string.IsNullOrWhiteSpace(jsonInput.Move))
+                {
+                    if (!CliCommandHelpers.TryParseMoveSpec(jsonInput.Move, out int mIdx, out var mMode))
+                        return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidMode", $"Invalid move spec '{jsonInput.Move}'. Use <index>:<shift|exchange>.", context.GlobalOptions.Json, path: "move");
+                    moveIndex = mIdx;
+                    moveMode = mMode;
+                }
+            }
+
+            if (context.MultiValueOptions.TryGetValue("set", out var setPairs))
+            {
+                foreach (var pair in setPairs)
+                {
+                    int eq = pair.IndexOf('=');
+                    if (eq <= 0)
+                        return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid --set '{pair}'. Expected key=value.", context.GlobalOptions.Json);
+
+                    string key = pair[..eq].Trim().ToLowerInvariant();
+                    string val = pair[(eq + 1)..];
+                    switch (key)
+                    {
+                        case "title": title = val; break;
+                        case "caption": caption = val; break;
+                        case "label": label = val; break;
+                        case "num": num = val; break;
+                        case "category": category = val; break;
+                        case "bbox":
+                            if (!TryParseBboxString(val, out var parsedBbox))
+                                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", $"Invalid bbox '{val}'. Expected x,y,w,h.", context.GlobalOptions.Json);
+                            bbox = parsedBbox;
+                            break;
+                        default:
+                            return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Unknown patch key '{key}'. Allowed: title, bbox, caption, label, num, category.", context.GlobalOptions.Json);
+                    }
+                }
+            }
+
+            if (context.NamedOptions.TryGetValue("move", out var moveRaw) && !string.IsNullOrWhiteSpace(moveRaw))
+            {
+                if (!CliCommandHelpers.TryParseMoveSpec(moveRaw, out int mIdx, out var mMode))
+                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidMode", $"Invalid --move '{moveRaw}'. Use <index>:<shift|exchange>.", context.GlobalOptions.Json);
+                moveIndex = mIdx;
+                moveMode = mMode;
+            }
+
+            var res = await useCase.HandleAsync(
+                new PatchTargetCommand(address, title, bbox, caption, label, num, category, moveIndex, moveMode),
+                context.CancellationToken);
+
+            return CliCommandHelpers.Finish(context, res, v =>
+                v.EntityKind == "document"
+                    ? $"Patched document {v.DocumentId} title=\"{v.Title}\"."
+                    : $"Patched figure {v.TargetId} (#f{v.Index}, num={v.FigureNumber ?? "-"}, {v.Category}).");
+        }
+
+        internal static bool TryParseBboxString(string raw, out BoundingBox? bbox)
+        {
+            bbox = null;
+            var parts = raw.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length != 4) return false;
+            Span<double> vals = stackalloc double[4];
+            for (int i = 0; i < 4; i++)
+                if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out vals[i]))
+                    return false;
+            bbox = new BoundingBox(vals[0], vals[1], vals[2], vals[3]);
+            return true;
+        }
+
+        private static bool TryParsePatchJson(string json, out PatchJsonInput? input, out string? error)
+        {
+            input = null;
+            error = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    error = "Patch JSON must be an object.";
+                    return false;
+                }
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (!CliCommandHelpers.IsAllowedPatchProperty(prop.Name))
+                    {
+                        error = $"Unrecognized patch property '{prop.Name}'.";
+                        return false;
+                    }
+                }
+                input = JsonSerializer.Deserialize(json, MelomgCliJsonContext.Default.PatchJsonInput);
+                if (input is null) { error = "Patch JSON was empty."; return false; }
+                return true;
+            }
+            catch (JsonException ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+}
+
+public sealed class AddCliCommand : CliCommand
+{
+    private const string UsageText = "add <docId> <page> <x> <y> <w> <h> [--category <figure|diagram|chart>] [--num <num>] [--caption <text>] [--label <text>] [--index <n>]  OR  add <docId> <file|->";
+
+    public AddCliCommand()
+        : base(new CommandDescriptor(
+            Verb: "add",
+            Usage: UsageText,
+            Description: "Manually registers an image, diagram, or chart bounding box on a PDF page.",
+            HandlerType: typeof(Handler),
+            Examples:
+            [
+                "melomg add Doc_2026... 1 72 120 420 260 --category diagram --num 2.5 --caption \"Fig. 2.5: Pipeline\"",
+                "melomg add Doc_2026... -"
+            ],
+            AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "category", "num", "caption", "label", "index"
+            }))
+    {
+    }
+
+    public sealed class Handler(AddManualFigureHandler useCase) : ICommandHandler
+    {
+        public async Task<int> InvokeAsync(CliInvocationContext context)
+        {
+            var pos = context.PositionalArgs;
+            if (pos.Count < 2)
+                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Usage: {UsageText}", context.GlobalOptions.Json);
+
+            string docId = pos[0];
+            if (pos.Count == 2)
+            {
+                var readRes = await CliCommandHelpers.ReadFileOrStdinAsync(pos[1], context.Console, context.CancellationToken);
+                if (!readRes.IsSuccess) return readRes.ToExitCode(context.Console, context.GlobalOptions.Json);
+
+                AddFigureJsonInput? jsonInput;
+                try
+                {
+                    using var doc = JsonDocument.Parse(readRes.Value);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", "Add JSON must be an object.", context.GlobalOptions.Json);
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (prop.Name is not ("page" or "bbox" or "category" or "caption" or "label" or "num" or "index"))
+                            return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", $"Unrecognized property '{prop.Name}'.", context.GlobalOptions.Json, path: prop.Name);
+                    }
+                    jsonInput = JsonSerializer.Deserialize(readRes.Value, MelomgCliJsonContext.Default.AddFigureJsonInput);
+                }
+                catch (JsonException ex)
+                {
+                    return CliResultExtensions.WriteValidationError(context.Console, "Json.ParseError", ex.Message, context.GlobalOptions.Json);
+                }
+
+                if (jsonInput?.Page is null)
+                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "'page' is required in add JSON.", context.GlobalOptions.Json, path: "page");
+
+                if (jsonInput.Bbox is not { Length: 4 })
+                    return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Provide 'bbox': [x,y,w,h].", context.GlobalOptions.Json, path: "bbox");
+
+                double x = jsonInput.Bbox[0], y = jsonInput.Bbox[1], w = jsonInput.Bbox[2], h = jsonInput.Bbox[3];
+
+                var jsonRes = await useCase.HandleAsync(
+                    new AddManualFigureCommand(docId, jsonInput.Page.Value, x, y, w, h, jsonInput.Category, jsonInput.Caption, jsonInput.Label, jsonInput.Num, jsonInput.Index),
+                    context.CancellationToken);
+
+                return CliCommandHelpers.Finish(context, jsonRes, v => $"Added {v.FigureId} (#f{v.Index}, p{v.PageNumber}, {v.Category}).");
+            }
+
+            if (pos.Count != 6)
+                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Usage: {UsageText}", context.GlobalOptions.Json);
+
+            Span<double> coords = stackalloc double[4];
+            if (!int.TryParse(pos[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pageNum) ||
+                !CliCommandHelpers.TryParseDoubles(pos, 2, coords))
+            {
+                return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", "Page and bounding box coordinates (x, y, width, height) must be numeric.", context.GlobalOptions.Json);
+            }
+
+            if (!CliCommandHelpers.TryGetIntOption(context, "index", out var index, out int idxOptErr))
+                return idxOptErr;
+
+            context.NamedOptions.TryGetValue("category", out var category);
+            context.NamedOptions.TryGetValue("caption", out var caption);
+            context.NamedOptions.TryGetValue("label", out var label);
+            context.NamedOptions.TryGetValue("num", out var num);
+
+            var res = await useCase.HandleAsync(
+                new AddManualFigureCommand(docId, pageNum, coords[0], coords[1], coords[2], coords[3], category, caption, label, num, index),
+                context.CancellationToken);
+
+            return CliCommandHelpers.Finish(context, res, v => $"Added {v.FigureId} (#f{v.Index}, p{v.PageNumber}, {v.Category}).");
+        }
+    }
+}

@@ -1,12 +1,15 @@
 using System.Text;
-using Melomg.Application.Abstractions;
+using Melomg.Application.Extraction;
+using Melomg.Application.Kernel;
+using Melomg.Application.PdfAnalysis;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Models;
-using Melomg.Infrastructure;
+using Melomg.Infrastructure.Configuration;
+using Melomg.Infrastructure.Documents;
 using Melomg.Infrastructure.Extraction;
-using Melomg.Infrastructure.Onnx;
-using Melomg.Infrastructure.Pdf;
-using Melomg.Infrastructure.Persistence;
+using Melomg.Infrastructure.Kernel;
+using Melomg.Infrastructure.Models;
+using Melomg.Infrastructure.PdfAnalysis;
 using Xunit;
 
 namespace Melomg.UnitTests;
@@ -218,18 +221,20 @@ public sealed class NewCapabilitiesAndFixesTests
         try
         {
             var opts = new MelomgStorageOptions { AppDataDirectory = tempRoot };
+            var settingsDb = new SqliteSettingsDatabase(opts);
             var onnx = new OnnxProtobufEngine();
-            var repo = new SqliteModelSettingsRepository(opts, onnx);
+            var defaultsRepo = new SqliteDefaultsRepository(settingsDb);
+            var repo = new SqliteModelSettingsRepository(settingsDb, onnx);
 
-            var def = await repo.GetDefaultsAsync();
+            var def = await defaultsRepo.GetDefaultsAsync();
             Assert.Equal("png", def.Format);
             Assert.Equal(150, def.Dpi);
 
             var patchRes = def.ApplyPatch(format: "jpg", dpi: 240, tightBounds: true, extractContour: true, maskMode: "metadata-only");
             Assert.True(patchRes.IsSuccess);
-            await repo.SaveDefaultsAsync(def);
+            await defaultsRepo.SaveDefaultsAsync(def);
 
-            var reloaded = await repo.GetDefaultsAsync();
+            var reloaded = await defaultsRepo.GetDefaultsAsync();
             Assert.Equal("jpg", reloaded.Format);
             Assert.Equal(240, reloaded.Dpi);
             Assert.True(reloaded.TightBounds);
