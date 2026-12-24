@@ -2,6 +2,7 @@ using Melomg.Application;
 using Melomg.Application.Documents;
 using Melomg.Application.Extraction;
 using Melomg.Application.Kernel;
+using Melomg.Application.Models;
 using Melomg.Application.Orchestration;
 using Melomg.Domain.Documents;
 using Melomg.Infrastructure;
@@ -270,6 +271,47 @@ public sealed class WorkspaceAndLintTests
 
             var repo = scope.ServiceProvider.GetRequiredService<IDocumentWorkspaceRepository>();
             await Assert.ThrowsAsync<InvalidDataException>(() => repo.FindDocumentAsync(res.Value.Id));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            TryDelete(tempRoot);
+        }
+    }
+
+    [Fact]
+    public async Task SettingsDatabase_StaleModelSlotsSchema_RecreatesTableWithoutCrashingRuntimeStatus()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "melomg_stale_schema_" + Guid.NewGuid().ToString("N"));
+        var appData = Path.Combine(tempRoot, "appdata");
+        Directory.CreateDirectory(appData);
+
+        try
+        {
+            var settingsDbPath = Path.Combine(appData, "melomg_settings.db");
+            await using (var conn = new SqliteConnection($"Data Source={settingsDbPath};Pooling=False"))
+            {
+                await conn.OpenAsync();
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE ModelSlots (
+                        Role TEXT PRIMARY KEY,
+                        ModelName TEXT NOT NULL,
+                        ModelPath TEXT NOT NULL,
+                        Enabled INTEGER NOT NULL DEFAULT 1,
+                        UpdatedAtUtc TEXT NOT NULL
+                    );
+                    INSERT INTO ModelSlots (Role, ModelName, ModelPath, Enabled, UpdatedAtUtc)
+                    VALUES ('layout', 'legacy', '', 1, '2026-12-10T00:00:00Z');
+                    """;
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            await using var sp = BuildProvider(appData);
+            using var scope = sp.CreateScope();
+            var statusHandler = scope.ServiceProvider.GetRequiredService<GetRuntimeStatusHandler>();
+            var res = await statusHandler.HandleAsync(new GetRuntimeStatusQuery());
+            Assert.True(res.IsSuccess, res.Error?.Description);
         }
         finally
         {
