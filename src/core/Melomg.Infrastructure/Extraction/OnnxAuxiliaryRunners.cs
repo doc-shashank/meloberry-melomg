@@ -4,6 +4,7 @@ using Melomg.Application.Models;
 using Melomg.Application.PdfAnalysis;
 using Melomg.Domain.Documents;
 using Melomg.Domain.Models;
+using Melomg.Infrastructure.Documents;
 using Melomg.Infrastructure.Models;
 
 namespace Melomg.Infrastructure.Extraction;

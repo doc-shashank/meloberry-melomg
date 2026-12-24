@@ -110,6 +110,7 @@ melomg/
 │   │       │   ├── DocumentCacheStore.cs
 │   │       │   ├── DocumentsJsonContext.cs
 │   │       │   ├── FileSystemQaOverlayStore.cs
+│   │       │   ├── PixelContourExtractor.cs
 │   │       │   ├── RgbCanvasPrimitives.cs
 │   │       │   ├── SqliteDocumentWorkspaceRepository.cs
 │   │       │   ├── SqliteWorkspaceMapper.cs
@@ -142,7 +143,6 @@ melomg/
 │   │       │   ├── ImageObfuscator.cs
 │   │       │   ├── OnnxAuxiliaryRunners.cs
 │   │       │   ├── OverlayDrawer.cs
-│   │       │   ├── PixelContourExtractor.cs
 │   │       │   └── PngJpegFigureExtractor.cs
 │   │       └── Configuration/
 │   │           ├── ConfigurationJsonContext.cs
@@ -235,10 +235,10 @@ melomg/
 ### `src/core/Melomg.Infrastructure` (`net10.0`, Per-Domain Adapters)
 * **`DependencyInjection.cs`**: Per-domain DI composition (`AddInfrastructureKernel`, `AddInfrastructureDocumentsDomain`, `AddInfrastructureModelsDomain`, `AddInfrastructurePdfAnalysisDomain`, `AddInfrastructureExtractionDomain`, `AddInfrastructureConfigurationDomain`).
 * **`Kernel/`**: `MelomgStorageOptions`, `WorkingDirectoryProvider`, `FileSystemWorkspaceService`, `PathFileHelpers`, `MonotonicTimestampIdGenerator`, `SqliteSettingsDatabase` (shared `melomg_settings.db` connection/bootstrap), `KernelJsonContext`.
-* **`Documents/`**: `SqliteDocumentWorkspaceRepository`, `SqliteWorkspaceMapper`, `DocumentCacheStore`, `FileSystemQaOverlayStore`, `WorkspaceArtifactCleaner`, `RgbCanvasPrimitives`, `DocumentsJsonContext`.
+* **`Documents/`**: `SqliteDocumentWorkspaceRepository`, `SqliteWorkspaceMapper`, `DocumentCacheStore`, `FileSystemQaOverlayStore`, `WorkspaceArtifactCleaner`, `RgbCanvasPrimitives`, `PixelContourExtractor`, `DocumentsJsonContext`.
 * **`Models/`**: `SqliteModelSettingsRepository`, `OnnxProtobufEngine`, `OnnxProtobufCodec`, `OnnxRuntimeManager`, `NativeOnnxRuntimeSessionHost`, `RuntimePackageDownloader`, `YoloLayoutDecoder`, `RuntimeManifestJsonContext`.
 * **`PdfAnalysis/`**: `PdfiumPageRenderer`, `HybridOnnxPdfIngestionEngine`, `PdfObjectScanner`, `PdfContentStreamParser`, `PdfToUnicodeDecoder`, `PdfSceneModels`, `PdfTextStructureExtractor`, `PageFigureDetector`, `CaptionAnchorMatcher`, `VisualBoxRefiner`.
-* **`Extraction/`**: `PngJpegFigureExtractor`, `Encoders/` (`PngRgbEncoder`, `JpegBaselineEncoder`), `ImageObfuscator`, `OverlayDrawer`, `PixelContourExtractor`, `OnnxAuxiliaryRunners` (`OnnxSegmentationRunner`, `OnnxTextBoxDetector`), `FigureMetadataJsonContext`, `FigureManifestJsonContext`.
+* **`Extraction/`**: `PngJpegFigureExtractor`, `Encoders/` (`PngRgbEncoder`, `JpegBaselineEncoder`), `ImageObfuscator`, `OverlayDrawer`, `OnnxAuxiliaryRunners` (`OnnxSegmentationRunner`, `OnnxTextBoxDetector`), `FigureMetadataJsonContext`, `FigureManifestJsonContext`.
 * **`Configuration/`**: `SqliteDefaultsRepository`, `HttpControlPanelHost`, `ControlPanelPageBuilder`, `ControlPanelJsonContext`, `DefaultsSettingsJsonContext`.
 
 ### `src/apps/Melomg.Cli` (`net10.0`, `win-x64` CLI Composition Root)

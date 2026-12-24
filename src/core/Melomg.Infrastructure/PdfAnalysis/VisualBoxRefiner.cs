@@ -1,6 +1,7 @@
 using Melomg.Application.Kernel;
 using Melomg.Application.PdfAnalysis;
 using Melomg.Domain.Documents;
+using Melomg.Infrastructure.Documents;
 
 namespace Melomg.Infrastructure.PdfAnalysis;
 
@@ -438,7 +439,7 @@ internal static class VisualBoxRefiner
         double bottom = box.Bottom;
 
         // Estimate local background RGB from the bitmap perimeter (handles off-white/tinted pages)
-        var bg = Melomg.Infrastructure.Extraction.PixelContourExtractor.EstimateBorderBackground(rgb, bmp.Width, bmp.Height);
+        var bg = PixelContourExtractor.EstimateBorderBackground(rgb, bmp.Width, bmp.Height);
 
         double EdgeInkRatioVertical(double ptX, double ptTop, double ptBottom)
         {
@@ -449,7 +450,7 @@ internal static class VisualBoxRefiner
             for (int py = y0; py <= y1; py++)
             {
                 int idx = (py * bmp.Width + px) * 3;
-                if (Melomg.Infrastructure.Extraction.PixelContourExtractor.IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, 22))
+                if (PixelContourExtractor.IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, 22))
                     ink++;
             }
             return ink / (double)total;
@@ -464,7 +465,7 @@ internal static class VisualBoxRefiner
             for (int px = x0; px <= x1; px++)
             {
                 int idx = (py * bmp.Width + px) * 3;
-                if (Melomg.Infrastructure.Extraction.PixelContourExtractor.IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, 22))
+                if (PixelContourExtractor.IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, 22))
                     ink++;
             }
             return ink / (double)total;

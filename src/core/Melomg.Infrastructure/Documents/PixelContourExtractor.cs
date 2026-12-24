@@ -1,6 +1,6 @@
 using Melomg.Domain.Documents;
 
-namespace Melomg.Infrastructure.Extraction;
+namespace Melomg.Infrastructure.Documents;
 
 /// <summary>
 /// Tier-1 deterministic pixel-boundary trimming and Moore-Neighbor / Ramer-Douglas-Peucker

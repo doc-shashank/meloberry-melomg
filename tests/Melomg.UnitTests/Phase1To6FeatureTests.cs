@@ -1,5 +1,6 @@
 using System.Text;
 using Melomg.Domain.Documents;
+using Melomg.Infrastructure.Documents;
 using Melomg.Infrastructure.Extraction;
 using Melomg.Infrastructure.Kernel;
 using Melomg.Infrastructure.Models;
