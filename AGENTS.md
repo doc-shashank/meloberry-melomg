@@ -19,6 +19,8 @@
 
 ```text
 melomg/
+├── .agents/
+│   └── environment.json                      # Repo-scoped cloud environment setup (NuGet restore)
 ├── .gitignore
 ├── AGENTS.md
 ├── Directory.Build.props
