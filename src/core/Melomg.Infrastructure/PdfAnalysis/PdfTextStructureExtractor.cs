@@ -147,9 +147,47 @@ public sealed partial class PdfTextStructureExtractor(
             }
 
             FlushGroup();
+
+            // Reconstruct known Table figures on this page as structured Markdown Table blocks in reading order
+            if (options.IncludeTables &&
+                figuresByPage.TryGetValue(scene.PageInfo.PageNumber, out var pageTables))
+            {
+                var tableFigs = pageTables
+                    .Where(f => f.Category == FigureCategory.Table)
+                    .OrderBy(f => f.BoundingBox.Y)
+                    .ThenBy(f => f.BoundingBox.X)
+                    .ToList();
+
+                foreach (var tf in tableFigs)
+                {
+                    var table = PdfTableStructureExtractor.ReconstructFromScene(scene, tf.BoundingBox, tf.Id, tf.Caption, tf.FigureNumber);
+                    string md = table.ToMarkdown(includeCaption: options.IncludeCaptions);
+                    if (!string.IsNullOrWhiteSpace(md))
+                    {
+                        blocks.Add(new DocumentTextBlock(
+                            blockIdx++,
+                            scene.PageInfo.PageNumber,
+                            TextBlockKind.Table,
+                            null,
+                            md,
+                            tf.BoundingBox,
+                            bodyMedianFont,
+                            IsBold: false,
+                            IsItalic: false));
+                    }
+                }
+            }
         }
 
-        return new ExtractedTextDocument(documentId, pdfPath, totalPages, blocks, FromCache: false);
+        // Keep blocks ordered by page, then vertical position on page so inline reconstructed tables land in reading order
+        var orderedBlocks = blocks
+            .OrderBy(b => b.PageNumber)
+            .ThenBy(b => b.BoundingBoxPts.Y)
+            .ThenBy(b => b.Index)
+            .Select((b, idx) => b with { Index = idx + 1 })
+            .ToList();
+
+        return new ExtractedTextDocument(documentId, pdfPath, totalPages, orderedBlocks, FromCache: false);
     }
 
     private static bool IsInsideAnyFigureArtwork(ParsedTextSpan span, List<DocumentFigure> pageFigs)
@@ -260,8 +298,7 @@ public sealed partial class PdfTextStructureExtractor(
 
         string currText = curr.Text.TrimStart();
         if (ListItemPrefixRegex().IsMatch(currText)) return true;
-        if (FigureNumberNormalizer.TryParseFigureCaption(currText, out _) ||
-            FigureNumberNormalizer.IsNonFigureArtifactCaption(currText))
+        if (FigureNumberNormalizer.TryParseFigureCaption(currText, out _))
             return true;
 
         // Paragraph first-line indent detection
@@ -285,8 +322,7 @@ public sealed partial class PdfTextStructureExtractor(
         if (isHeaderFooter)
             return (TextBlockKind.HeaderFooter, null);
 
-        if (FigureNumberNormalizer.TryParseFigureCaption(text, out _) ||
-            FigureNumberNormalizer.IsNonFigureArtifactCaption(text))
+        if (FigureNumberNormalizer.TryParseFigureCaption(text, out _))
         {
             return (TextBlockKind.Caption, null);
         }
@@ -300,12 +336,17 @@ public sealed partial class PdfTextStructureExtractor(
         if (ratio >= 1.55 && shortBlock) return (TextBlockKind.Heading, 1);
         if (ratio >= 1.30 && shortBlock) return (TextBlockKind.Heading, 2);
         if (ratio >= 1.14 && shortBlock) return (TextBlockKind.Heading, 3);
+        if (ratio >= 1.04 && isBold && shortBlock && text.Length <= 120 && !text.EndsWith('.'))
+            return (TextBlockKind.Heading, 3);
 
         if (isBold && shortBlock && text.Length <= 110 && !text.EndsWith('.'))
         {
             if (NumberedHeadingRegex().IsMatch(text))
-                return (TextBlockKind.Heading, 2);
-            return (TextBlockKind.Heading, 3);
+            {
+                int dotCount = text.TakeWhile(c => !char.IsWhiteSpace(c)).Count(c => c == '.');
+                return (TextBlockKind.Heading, Math.Clamp(dotCount + 2, 2, 4));
+            }
+            return (TextBlockKind.Heading, 4);
         }
 
         return (TextBlockKind.Paragraph, null);

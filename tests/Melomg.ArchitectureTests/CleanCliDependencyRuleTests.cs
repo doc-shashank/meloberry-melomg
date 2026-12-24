@@ -306,14 +306,10 @@ public sealed class CleanCliDependencyRuleTests
     }
 
     [Fact]
-    public void Domain_OnlySupportsVisualImageAndDiagramCategories()
+    public void Domain_SupportsAllExpandedExtractionCategories()
     {
         var names = Enum.GetNames<FigureCategory>();
-        Assert.Equal(["Figure", "Diagram", "Chart"], names);
-        Assert.DoesNotContain("Table", names);
-        Assert.DoesNotContain("Formula", names);
-        Assert.DoesNotContain("Equation", names);
-        Assert.DoesNotContain("Box", names);
+        Assert.Equal(["Figure", "Diagram", "Chart", "Table", "Formula", "Box", "Algorithm", "Region"], names);
     }
 
     [Fact]

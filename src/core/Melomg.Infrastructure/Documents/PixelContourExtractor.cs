@@ -121,6 +121,154 @@ internal static class PixelContourExtractor
     }
 
     /// <summary>
+    /// Tightens a candidate label mask rectangle directly onto contrasting glyph ink pixels
+    /// inside the cropped RGB buffer by sampling the immediate perimeter background color.
+    /// Opt-in via <c>--tight-label-masks</c>.
+    /// </summary>
+    public static (int X, int Y, int Width, int Height) SnapMaskRectToInk(
+        byte[] rgb,
+        int imgW,
+        int imgH,
+        int rx,
+        int ry,
+        int rw,
+        int rh,
+        int marginPx = 0,
+        int tolerance = 24)
+    {
+        if (imgW <= 2 || imgH <= 2 || rw <= 2 || rh <= 2 || rgb.Length < imgW * imgH * 3)
+            return (rx, ry, rw, rh);
+
+        int x0 = Math.Clamp(rx, 0, imgW - 1);
+        int y0 = Math.Clamp(ry, 0, imgH - 1);
+        int x1 = Math.Clamp(rx + rw - 1, x0, imgW - 1);
+        int y1 = Math.Clamp(ry + rh - 1, y0, imgH - 1);
+
+        var rSamples = new List<byte>();
+        var gSamples = new List<byte>();
+        var bSamples = new List<byte>();
+
+        void Sample(int px, int py)
+        {
+            if (px < 0 || px >= imgW || py < 0 || py >= imgH) return;
+            int idx = (py * imgW + px) * 3;
+            rSamples.Add(rgb[idx]);
+            gSamples.Add(rgb[idx + 1]);
+            bSamples.Add(rgb[idx + 2]);
+        }
+
+        for (int px = Math.Max(0, x0 - 2); px <= Math.Min(imgW - 1, x1 + 2); px++)
+        {
+            Sample(px, y0 - 2);
+            Sample(px, y0 - 1);
+            Sample(px, y1 + 1);
+            Sample(px, y1 + 2);
+        }
+        for (int py = y0; py <= y1; py++)
+        {
+            Sample(x0 - 2, py);
+            Sample(x0 - 1, py);
+            Sample(x1 + 1, py);
+            Sample(x1 + 2, py);
+        }
+
+        (byte R, byte G, byte B) bg = (255, 255, 255);
+        if (rSamples.Count > 0)
+        {
+            rSamples.Sort();
+            gSamples.Sort();
+            bSamples.Sort();
+            int mid = rSamples.Count / 2;
+            bg = (rSamples[mid], gSamples[mid], bSamples[mid]);
+        }
+
+        int minX = x1 + 1, minY = y1 + 1, maxX = x0 - 1, maxY = y0 - 1;
+        int inkPixels = 0;
+
+        for (int py = y0; py <= y1; py++)
+        {
+            int rowBase = py * imgW;
+            for (int px = x0; px <= x1; px++)
+            {
+                int idx = (rowBase + px) * 3;
+                if (IsForegroundPixel(rgb[idx], rgb[idx + 1], rgb[idx + 2], bg, tolerance))
+                {
+                    if (px < minX) minX = px;
+                    if (px > maxX) maxX = px;
+                    if (py < minY) minY = py;
+                    if (py > maxY) maxY = py;
+                    inkPixels++;
+                }
+            }
+        }
+
+        // Only snap if meaningful glyph ink was found inside the region
+        if (inkPixels < 3 || maxX < minX || maxY < minY)
+            return (rx, ry, rw, rh);
+
+        int pad = Math.Clamp(marginPx, 0, 20);
+        int sx0 = Math.Clamp(minX - pad, 0, imgW - 1);
+        int sy0 = Math.Clamp(minY - pad, 0, imgH - 1);
+        int sx1 = Math.Clamp(maxX + pad + 1, sx0 + 1, imgW);
+        int sy1 = Math.Clamp(maxY + pad + 1, sy0 + 1, imgH);
+        return (sx0, sy0, Math.Max(1, sx1 - sx0), Math.Max(1, sy1 - sy0));
+    }
+
+    /// <summary>
+    /// Fits a tight oriented 4-vertex quad (PCA principal-axis bounding box) around a set of 2D pixel points.
+    /// Useful for rotated text regions from bitmap probability maps.
+    /// </summary>
+    public static IReadOnlyList<PdfPoint>? FitOrientedQuad(IReadOnlyList<(double X, double Y)> points)
+    {
+        if (points.Count < 4)
+            return null;
+
+        double meanX = 0, meanY = 0;
+        foreach (var (x, y) in points) { meanX += x; meanY += y; }
+        meanX /= points.Count;
+        meanY /= points.Count;
+
+        double sxx = 0, syy = 0, sxy = 0;
+        foreach (var (x, y) in points)
+        {
+            double dx = x - meanX;
+            double dy = y - meanY;
+            sxx += dx * dx;
+            syy += dy * dy;
+            sxy += dx * dy;
+        }
+
+        double angle = 0.5 * Math.Atan2(2.0 * sxy, sxx - syy);
+        double cos = Math.Cos(angle);
+        double sin = Math.Sin(angle);
+
+        double minU = double.MaxValue, maxU = double.MinValue;
+        double minV = double.MaxValue, maxV = double.MinValue;
+        foreach (var (x, y) in points)
+        {
+            double dx = x - meanX;
+            double dy = y - meanY;
+            double u = dx * cos + dy * sin;
+            double v = -dx * sin + dy * cos;
+            if (u < minU) minU = u;
+            if (u > maxU) maxU = u;
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+        }
+
+        PdfPoint ToWorld(double u, double v) =>
+            new(Math.Round(meanX + u * cos - v * sin, 2), Math.Round(meanY + u * sin + v * cos, 2));
+
+        return
+        [
+            ToWorld(minU, minV),
+            ToWorld(maxU, minV),
+            ToWorld(maxU, maxV),
+            ToWorld(minU, maxV)
+        ];
+    }
+
+    /// <summary>
     /// Extracts a simplified outer contour polygon in pixel coordinates for the foreground mask.
     /// Uses morphological closing (1-pass 3x3 dilation) + Moore-Neighbor tracing + Ramer-Douglas-Peucker simplification.
     /// </summary>

@@ -169,13 +169,13 @@ public sealed class PatchCliCommand : CliCommand
 
 public sealed class AddCliCommand : CliCommand
 {
-    private const string UsageText = "add <docId> <page> <x> <y> <w> <h> [--category <figure|diagram|chart>] [--num <num>] [--caption <text>] [--label <text>] [--index <n>]  OR  add <docId> <file|->";
+    private const string UsageText = "add <docId> <page> <x> <y> <w> <h> [--category <figure|diagram|chart|table|formula|box|algorithm|region>] [--num <num>] [--caption <text>] [--label <text>] [--index <n>]  OR  add <docId> <file|->";
 
     public AddCliCommand()
         : base(new CommandDescriptor(
             Verb: "add",
             Usage: UsageText,
-            Description: "Manually registers an image, diagram, or chart bounding box on a PDF page.",
+            Description: "Manually registers a figure, diagram, chart, table, formula, box, algorithm, or region bounding box on a PDF page.",
             HandlerType: typeof(Handler),
             Examples:
             [

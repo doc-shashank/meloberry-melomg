@@ -132,10 +132,11 @@ public sealed class ConfigCliCommand : CliCommand
             if (context.PositionalArgs.Count < 2)
                 return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", "Usage: melomg config set <key=value> [key=value...]", context.GlobalOptions.Json);
 
-            string? format = null, quality = null, maskStyle = null, maskColor = null, maskMode = null, provider = null, textFormat = null;
-            int? dpi = null, padding = null;
+            string? format = null, quality = null, maskStyle = null, maskColor = null, maskMode = null, provider = null, textFormat = null, tableFormat = null;
+            int? dpi = null, padding = null, maskPadding = null;
             bool? includeCaption = null, includeMetadata = null, emitManifest = null, tightBounds = null, extractContour = null;
             bool? preferPolygon = null, autoInstall = null, offline = null, excludeHf = null, deHyphenate = null, normLig = null;
+            bool? tightLabelMasks = null, emitCoords = null, splitPanels = null, preserveVectors = null;
 
             foreach (var rawPair in context.PositionalArgs.Skip(1))
             {
@@ -198,6 +199,23 @@ public sealed class ConfigCliCommand : CliCommand
                     case "normalizeligatures":
                         if (!TryParseBool(val, out bool nl)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for normalizeLigatures.", context.GlobalOptions.Json);
                         normLig = nl; break;
+                    case "tightlabelmasks":
+                        if (!TryParseBool(val, out bool tlm)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for tightLabelMasks.", context.GlobalOptions.Json);
+                        tightLabelMasks = tlm; break;
+                    case "maskpaddingpx":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mp))
+                            return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidNumber", $"Invalid maskPaddingPx '{val}'.", context.GlobalOptions.Json);
+                        maskPadding = mp; break;
+                    case "emitcoords":
+                        if (!TryParseBool(val, out bool eco)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for emitCoords.", context.GlobalOptions.Json);
+                        emitCoords = eco; break;
+                    case "tableformat": tableFormat = val; break;
+                    case "splitpanels":
+                        if (!TryParseBool(val, out bool sp)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for splitPanels.", context.GlobalOptions.Json);
+                        splitPanels = sp; break;
+                    case "preservevectors":
+                        if (!TryParseBool(val, out bool pv)) return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Invalid boolean '{val}' for preserveVectors.", context.GlobalOptions.Json);
+                        preserveVectors = pv; break;
                     default:
                         return CliResultExtensions.WriteValidationError(context.Console, "Cli.InvalidArgs", $"Unknown config key '{rawPair[..eq].Trim()}'.", context.GlobalOptions.Json);
                 }
@@ -208,7 +226,8 @@ public sealed class ConfigCliCommand : CliCommand
                 includeCaption, includeMetadata, emitManifest, tightBounds, extractContour,
                 maskStyle, maskColor, maskMode, preferPolygon,
                 provider, autoInstall, offline,
-                textFormat, excludeHf, deHyphenate, normLig), context.CancellationToken);
+                textFormat, excludeHf, deHyphenate, normLig,
+                tightLabelMasks, maskPadding, emitCoords, tableFormat, splitPanels, preserveVectors), context.CancellationToken);
 
             return CliCommandHelpers.Finish(context, res, d => $"Updated melomg defaults.\n{FormatDefaults(d)}");
         }
@@ -216,9 +235,10 @@ public sealed class ConfigCliCommand : CliCommand
         private static string FormatDefaults(MelomgDefaultsDto d)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"Extraction:  format={d.Format}, dpi={d.Dpi}, quality={d.Quality}, padding={d.PaddingPx}px");
-            sb.AppendLine($"Boundaries:  tightBounds={d.TightBounds}, extractContour={d.ExtractContour}, includeCaption={d.IncludeCaption}, meta={d.IncludeMetadata}, manifest={d.EmitManifest}");
-            sb.AppendLine($"Masking:     style={d.MaskStyle}, color={d.MaskColorHex}, mode={d.MaskMode}, preferPolygons={d.PreferPolygonMasks}");
+            sb.AppendLine($"Extraction:  format={d.Format}, dpi={d.Dpi}, quality={d.Quality}, padding={d.PaddingPx}px, tableFormat={d.TableFormat}");
+            sb.AppendLine($"Boundaries:  tightBounds={d.TightBounds}, extractContour={d.ExtractContour}, splitPanels={d.SplitPanels}, preserveVectors={d.PreserveVectors}");
+            sb.AppendLine($"Sidecars:    includeCaption={d.IncludeCaption}, meta={d.IncludeMetadata}, coords={d.EmitCoords}, manifest={d.EmitManifest}");
+            sb.AppendLine($"Masking:     style={d.MaskStyle}, color={d.MaskColorHex}, mode={d.MaskMode}, preferPolygons={d.PreferPolygonMasks}, tightLabels={d.TightLabelMasks}, maskPad={d.MaskPaddingPx}px");
             sb.AppendLine($"Runtime:     provider={d.DefaultProvider}, autoInstall={d.AutoInstallRuntime}, offlineByDefault={d.OfflineByDefault}");
             sb.AppendLine($"Text:        format={d.TextFormat}, excludeHeadersFooters={d.ExcludeHeadersFooters}, deHyphenate={d.DeHyphenate}, normalizeLigatures={d.NormalizeLigatures}");
             return sb.ToString().TrimEnd();

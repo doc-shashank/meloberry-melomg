@@ -347,6 +347,7 @@ internal static class SqliteWorkspaceMapper
                     "listitem" => TextBlockKind.ListItem,
                     "caption" => TextBlockKind.Caption,
                     "headerfooter" => TextBlockKind.HeaderFooter,
+                    "table" => TextBlockKind.Table,
                     _ => TextBlockKind.Paragraph
                 };
                 list.Add(new DocumentTextBlock(
@@ -387,6 +388,7 @@ internal static class SqliteWorkspaceMapper
                 TextBlockKind.ListItem => "listItem",
                 TextBlockKind.Caption => "caption",
                 TextBlockKind.HeaderFooter => "headerFooter",
+                TextBlockKind.Table => "table",
                 _ => "paragraph"
             };
             await SqliteSettingsDatabase.ExecuteNonQueryAsync(

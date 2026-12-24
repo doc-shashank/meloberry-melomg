@@ -14,6 +14,35 @@ public sealed record AppliedMaskInfo(
     IReadOnlyList<PdfPoint>? PixelPolygon = null,
     IReadOnlyList<PdfPoint>? NormalizedPolygon = null);
 
+/// <summary>
+/// Tool-agnostic coordinate entry for a detected element/label/mask inside an extracted image.
+/// Written to lightweight standalone <c>&lt;stem&gt;.coords.json</c> files via <c>--coords</c>.
+/// </summary>
+public sealed record ImageElementCoordinate(
+    string Id,
+    string Kind,
+    string? Text,
+    string Source,
+    bool AppliedToImage,
+    string Style,
+    double[] BboxPts,
+    int[] BboxPx,
+    double[] BboxNorm,
+    IReadOnlyList<double[]>? PolygonPx = null,
+    IReadOnlyList<double[]>? PolygonNorm = null);
+
+public sealed record ImageCoordinatesDocument(
+    string SchemaVersion,
+    string FigureId,
+    string DocumentId,
+    int PageNumber,
+    string Category,
+    string ImageFile,
+    int ImageWidthPx,
+    int ImageHeightPx,
+    int Dpi,
+    IReadOnlyList<ImageElementCoordinate> Elements);
+
 public interface IFigureContourSegmenter
 {
     Task<IReadOnlyList<PdfPoint>?> TrySegmentFigureContourAsync(
@@ -46,7 +75,12 @@ public sealed record ExtractedFigureArtifact(
     string? Caption = null, double Confidence = 0, string? Category = null,
     PixelRect? ExactPixelBounds = null,
     IReadOnlyList<PdfPoint>? ContourPolygonPx = null,
-    IReadOnlyList<PdfPoint>? ContourPolygonNormalized = null);
+    IReadOnlyList<PdfPoint>? ContourPolygonNormalized = null,
+    string? OutputMarkdownPath = null,
+    string? CoordsJsonPath = null,
+    string? VectorSvgPath = null,
+    string? ParentFigureId = null,
+    string? PanelLabel = null);
 
 public interface IFigureImageExtractor
 {

@@ -913,7 +913,7 @@ public sealed class OnnxAndPdfIngestionTests
     }
 
     [Fact]
-    public async Task HybridPdfEngine_RejectsTablesAndCalloutBoxes_DetectsVocabulary_And_UsesSemanticFilenames()
+    public async Task HybridPdfEngine_DetectsTablesBoxesAndFigures_DetectsVocabulary_And_UsesSemanticFilenames()
     {
         var tempRoot = CreateTempDirectory();
         try
@@ -924,7 +924,7 @@ public sealed class OnnxAndPdfIngestionTests
             using var sessionHost = new NativeOnnxRuntimeSessionHost();
             var rt = new OnnxRuntimeManager(opts, onnx, sessionHost);
             var engine = new HybridOnnxPdfIngestionEngine(onnx, renderer, sessionHost, rt);
-            var extractor = new PngJpegFigureExtractor(renderer, engine);
+            var extractor = new PngJpegFigureExtractor(renderer, engine, tableExtractor: new PdfTableStructureExtractor(engine));
 
             string pdfPath = Path.Combine(tempRoot, "tables_boxes_and_figs.pdf");
             await File.WriteAllBytesAsync(pdfPath, BuildTablesBoxesAndFiguresPdfBytes());
@@ -934,12 +934,16 @@ public sealed class OnnxAndPdfIngestionTests
             Assert.True(analysisRes.IsSuccess, analysisRes.Error?.Description);
             var analysis = analysisRes.Value;
 
-            // Only visual figures/diagrams must remain; tables, callout boxes, and prose refs must NOT be emitted
+            // Tables, callout boxes, and figures are all detected; inline prose refs (Figure 9.9 shows...) must NOT be emitted
             Assert.NotEmpty(analysis.Candidates);
             Assert.DoesNotContain(analysis.Candidates, c =>
-                (c.Caption ?? c.Label ?? string.Empty).Contains("Table 1.1", StringComparison.OrdinalIgnoreCase) ||
-                (c.Caption ?? c.Label ?? string.Empty).Contains("Box 1.1", StringComparison.OrdinalIgnoreCase) ||
                 (c.Caption ?? c.Label ?? string.Empty).Contains("9.9", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(analysis.Candidates, c =>
+                c.Category == FigureCategory.Table &&
+                (c.Caption ?? c.Label ?? string.Empty).Contains("Table 1.1", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(analysis.Candidates, c =>
+                c.Category == FigureCategory.Box &&
+                (c.Caption ?? c.Label ?? string.Empty).Contains("Box 1.1", StringComparison.OrdinalIgnoreCase));
             Assert.Contains(analysis.Candidates, c =>
                 string.Equals(c.FigureNumber, "2.1", StringComparison.Ordinal));
             Assert.NotNull(analysis.ScannedVocabPrefixes);

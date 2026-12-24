@@ -84,6 +84,7 @@ internal sealed record AddFigureJsonInput(
 [JsonSerializable(typeof(CliJsonEnvelope<DeleteTargetResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<ExtractFiguresResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<ExtractTextResponse>))]
+[JsonSerializable(typeof(CliJsonEnvelope<BundleDocumentResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<RenderPagesResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<ModelInfoResponse>))]
 [JsonSerializable(typeof(CliJsonEnvelope<OnnxRuntimeStatus>))]

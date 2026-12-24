@@ -43,6 +43,42 @@ public interface IFigureLabelDetector
         string pdfPath, int pageNumber, BoundingBox regionPts, CancellationToken cancellationToken = default);
 }
 
+public sealed record DetectedSubPanel(
+    string PanelLabel,
+    BoundingBox BoundingBoxPts,
+    double Confidence = 0.85);
+
+public interface IPdfTableExtractor
+{
+    Task<Result<ExtractedTable>> ExtractTableAsync(
+        string pdfPath,
+        int pageNumber,
+        BoundingBox regionPts,
+        string? figureId = null,
+        string? caption = null,
+        string? tableNumber = null,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IPdfVectorExporter
+{
+    Task<Result<string?>> TryExportRegionSvgAsync(
+        string pdfPath,
+        int pageNumber,
+        BoundingBox regionPts,
+        CancellationToken cancellationToken = default);
+}
+
+public interface ISubPanelDetector
+{
+    Task<Result<IReadOnlyList<DetectedSubPanel>>> DetectSubPanelsAsync(
+        string pdfPath,
+        int pageNumber,
+        BoundingBox regionPts,
+        RenderedRgbBitmap? renderedRegion = null,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IPdfTextExtractor
 {
     Task<Result<ExtractedTextDocument>> ExtractTextAsync(

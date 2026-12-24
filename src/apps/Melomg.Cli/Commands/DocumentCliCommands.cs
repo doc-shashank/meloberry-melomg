@@ -105,7 +105,7 @@ public sealed class IngestCliCommand : CliCommand
 
 public sealed class GetCliCommand : CliCommand
 {
-    private const string UsageText = "get <addr> [--view outline|full|ids] [--page <n>] [--category <figure|diagram|chart>] [--min-conf <0..1>]";
+    private const string UsageText = "get <addr> [--view outline|full|ids] [--page <n>] [--category <figure|diagram|chart|table|formula|box|algorithm|region>] [--min-conf <0..1>]";
 
     public GetCliCommand()
         : base(new CommandDescriptor(

@@ -259,7 +259,7 @@ public sealed class DualBootAndCommandsTests
             Assert.Equal(ExitCodes.Success, await CliApplicationRunner.ExecuteAsync(["--json", "patch", $"{docId}#f1", "-"], patchStdinC, appData));
             Assert.Contains("Patched via stdin", patchStdinC.StandardOutput);
 
-            // 3. add valid diagram vs add rejected table
+            // 3. add valid diagram, table, and rejected invalid category
             var addOkC = new TestConsole();
             Assert.Equal(ExitCodes.Success, await CliApplicationRunner.ExecuteAsync(
                 ["--json", "add", docId, "1", "50", "50", "180", "120", "--category", "diagram", "--num", "3.1", "--caption", "Diagram 3.1: Pathway"],
@@ -268,11 +268,18 @@ public sealed class DualBootAndCommandsTests
 
             var addTableC = new TestConsole();
             int addTableCode = await CliApplicationRunner.ExecuteAsync(
-                ["--json", "add", docId, "1", "50", "50", "180", "120", "--category", "table"],
+                ["--json", "add", docId, "1", "50", "50", "180", "120", "--category", "table", "--num", "3.2", "--caption", "Table 3.2: Metrics"],
                 addTableC,
                 appData);
-            Assert.Equal(ExitCodes.ValidationError, addTableCode);
-            Assert.Contains("Figure.InvalidCategory", addTableC.StandardError);
+            Assert.Equal(ExitCodes.Success, addTableCode);
+
+            var addInvalidC = new TestConsole();
+            int addInvalidCode = await CliApplicationRunner.ExecuteAsync(
+                ["--json", "add", docId, "1", "50", "50", "180", "120", "--category", "invalid_cat"],
+                addInvalidC,
+                appData);
+            Assert.Equal(ExitCodes.ValidationError, addInvalidCode);
+            Assert.Contains("Figure.InvalidCategory", addInvalidC.StandardError);
 
             // 4. Mask subcommands (auto, ls, add, rm, clear) on #3.1
             Assert.Equal(ExitCodes.Success, await CliApplicationRunner.ExecuteAsync(["--json", "mask", $"{docId}#3.1", "auto"], new TestConsole(), appData));

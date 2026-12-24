@@ -14,7 +14,10 @@ internal sealed record FigureSidecarMetadata(
     DateTimeOffset ExtractedAtUtc,
     PixelRect? ExactPixelBounds = null,
     IReadOnlyList<PdfPoint>? ContourPolygonPx = null,
-    IReadOnlyList<PdfPoint>? ContourPolygonNormalized = null);
+    IReadOnlyList<PdfPoint>? ContourPolygonNormalized = null,
+    string? OutputMarkdownPath = null,
+    string? CoordsJsonPath = null,
+    string? VectorSvgPath = null);
 
 internal sealed record FigureManifestEntry(
     string FigureId,
@@ -27,7 +30,12 @@ internal sealed record FigureManifestEntry(
     string Path,
     string FileName,
     int WidthPx,
-    int HeightPx);
+    int HeightPx,
+    string? MarkdownPath = null,
+    string? CoordsPath = null,
+    string? VectorSvgPath = null,
+    string? ParentFigureId = null,
+    string? PanelLabel = null);
 
 internal sealed record FigureManifestDocument(
     string DocumentId,
@@ -42,3 +50,7 @@ internal sealed partial class FigureMetadataJsonContext : JsonSerializerContext;
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FigureManifestDocument))]
 internal sealed partial class FigureManifestJsonContext : JsonSerializerContext;
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ImageCoordinatesDocument))]
+internal sealed partial class ImageCoordinatesJsonContext : JsonSerializerContext;

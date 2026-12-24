@@ -190,7 +190,7 @@ internal static class YoloLayoutDecoder
         string rawLabel = labels[classId];
         string lower = rawLabel.Trim().ToLowerInvariant();
 
-        if (lower is "figure_caption" or "picture_caption" or "image_caption" or "diagram_caption" or "chart_caption" or "caption")
+        if (lower is "figure_caption" or "picture_caption" or "image_caption" or "diagram_caption" or "chart_caption" or "table_caption" or "formula_caption" or "caption")
         {
             captions.Add((normBox, score));
             return;
@@ -202,22 +202,25 @@ internal static class YoloLayoutDecoder
             return;
         }
 
-        if (lower is "plain text" or "text" or "paragraph" or "list_item")
+        if (lower is "plain text" or "text" or "paragraph" or "list_item" or "table_footnote" or "abandon")
         {
             textRegions.Add((normBox, score, IsTitle: false));
             return;
         }
 
-        // Strict visual-image/diagram allowlist: tables, formulas, callout boxes, and text classes are never emitted.
-        FigureCategory? category = lower switch
+        // Open category mapping (no allowlist): maps all standard layout classes and falls back to Region for any custom model class.
+        FigureCategory category = lower switch
         {
             "figure" or "picture" or "image" or "photo" or "illustration" or "graphic" => FigureCategory.Figure,
-            "diagram" or "flowchart" or "schematic" => FigureCategory.Diagram,
+            "diagram" or "flowchart" or "schematic" or "scheme" => FigureCategory.Diagram,
             "chart" or "plot" or "graph" => FigureCategory.Chart,
-            _ => null
+            "table" => FigureCategory.Table,
+            "isolate_formula" or "formula" or "equation" or "math" => FigureCategory.Formula,
+            "box" or "callout" or "sidebar" or "text_box" or "frame" => FigureCategory.Box,
+            "algorithm" or "listing" or "code" => FigureCategory.Algorithm,
+            _ => FigureCategory.Region
         };
-        if (category is null) return;
 
-        figures.Add((normBox, score, category.Value, rawLabel));
+        figures.Add((normBox, score, category, rawLabel));
     }
 }

@@ -10,7 +10,8 @@ public enum TextBlockKind
     Paragraph,
     ListItem,
     Caption,
-    HeaderFooter
+    HeaderFooter,
+    Table
 }
 
 public sealed record DocumentTextBlock(
@@ -30,7 +31,10 @@ public sealed record DocumentTextExtractionOptions(
     bool IncludeCaptions,
     bool ExcludeHeadersFooters,
     bool DeHyphenate,
-    bool NormalizeLigatures)
+    bool NormalizeLigatures,
+    string? HeadingQuery = null,
+    int? HeadingLevel = null,
+    bool IncludeTables = true)
 {
     public static Result<DocumentTextExtractionOptions> Create(
         string? pagesSpec = null,
@@ -38,11 +42,17 @@ public sealed record DocumentTextExtractionOptions(
         bool includeCaptions = false,
         bool excludeHeadersFooters = true,
         bool deHyphenate = true,
-        bool normalizeLigatures = true)
+        bool normalizeLigatures = true,
+        string? headingQuery = null,
+        int? headingLevel = null,
+        bool includeTables = true)
     {
         string normalizedFormat = string.IsNullOrWhiteSpace(format) ? "markdown" : format.Trim().ToLowerInvariant();
         if (normalizedFormat is not ("markdown" or "json"))
             return new Error("Text.InvalidFormat", $"Text output format '{format}' must be 'markdown' or 'json'.", ErrorType.Validation);
+
+        if (headingLevel.HasValue && headingLevel.Value is < 1 or > 4)
+            return new Error("Text.InvalidHeadingLevel", $"Heading level {headingLevel.Value} must be within [1..4].", ErrorType.Validation);
 
         IReadOnlyList<int>? parsedPages = null;
         if (!string.IsNullOrWhiteSpace(pagesSpec) &&
@@ -59,7 +69,10 @@ public sealed record DocumentTextExtractionOptions(
             includeCaptions,
             excludeHeadersFooters,
             deHyphenate,
-            normalizeLigatures);
+            normalizeLigatures,
+            string.IsNullOrWhiteSpace(headingQuery) ? null : headingQuery.Trim(),
+            headingLevel,
+            includeTables);
     }
 
     public static Result<IReadOnlyList<int>> ParsePageSpec(string raw)
@@ -131,6 +144,10 @@ public sealed record ExtractedTextDocument(
                     break;
                 case TextBlockKind.Caption:
                     sb.Append("> *").Append(block.Text.Trim()).AppendLine("*");
+                    sb.AppendLine();
+                    break;
+                case TextBlockKind.Table:
+                    sb.AppendLine(block.Text.Trim());
                     sb.AppendLine();
                     break;
                 default:

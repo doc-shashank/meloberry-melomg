@@ -131,9 +131,12 @@ melomg/
 │   │       │   ├── PdfContentStreamParser.cs
 │   │       │   ├── PdfObjectScanner.cs
 │   │       │   ├── PdfSceneModels.cs
+│   │       │   ├── PdfTableStructureExtractor.cs
 │   │       │   ├── PdfTextStructureExtractor.cs
 │   │       │   ├── PdfToUnicodeDecoder.cs
+│   │       │   ├── PdfVectorSvgExporter.cs
 │   │       │   ├── PdfiumPageRenderer.cs
+│   │       │   ├── SubPanelDetector.cs
 │   │       │   └── VisualBoxRefiner.cs
 │   │       ├── Extraction/
 │   │       │   ├── Encoders/
@@ -161,6 +164,7 @@ melomg/
 │           │   ├── BatchCliCommand.cs
 │           │   ├── BatchJsonReader.cs
 │           │   ├── BatchStepExecutor.cs
+│           │   ├── BundleCliCommand.cs
 │           │   ├── CacheCliCommand.cs
 │           │   ├── ConfigCliCommand.cs
 │           │   ├── DiagnosticsCliCommands.cs
@@ -217,9 +221,9 @@ melomg/
 
 ### `src/core/Melomg.Domain` (`net10.0`, Zero Dependencies)
 * **`Kernel/`**: `Result`/`Error`/`ErrorType`, `IndexedListReorderer` (`IIndexedEntity`, `ReorderMode`), `MelomgVersion` (capabilities & version resolver), and `IndexErrors`.
-* **`Documents/`**: `PdfDocument`, `DocumentFigure` (`FigureCategory`: `Figure | Diagram | Chart` only), `BoundingBox`/`PdfQuad`/`PixelRect`, `PolygonRegion`, `FigureLabelMask`, `DocumentText` (`DocumentTextBlock`, `ExtractedTextDocument`), `FigureVocabulary`/`FigureNumberNormalizer`, `FigureSequenceAnalyzer`, `FigureQueryParser`, and `DocumentErrors`/`FigureErrors`/`LintErrors`.
+* **`Documents/`**: `PdfDocument`, `DocumentFigure` (`FigureCategory`: `Figure | Diagram | Chart | Table | Formula | Box | Algorithm | Region`), `DocumentTable` (`ExtractedTable` + GFM Markdown renderer), `DocumentSectionPartitioner` (heading/page-wise section router & figure linker), `BoundingBox`/`PdfQuad`/`PixelRect`, `PolygonRegion`, `FigureLabelMask`, `DocumentText` (`DocumentTextBlock`, `ExtractedTextDocument`), `FigureVocabulary`/`FigureNumberNormalizer`, `FigureSequenceAnalyzer`, `FigureQueryParser`, and `DocumentErrors`/`FigureErrors`/`LintErrors`.
 * **`Models/`**: `OnnxModelProfile`, `ModelSlotProfile`/`ModelRole`, and `ModelErrors`/`RuntimeErrors`.
-* **`Extraction/`**: `ExtractionOptions` and `RenderPageOptions`.
+* **`Extraction/`**: `ExtractionOptions` (`TableOutputFormat`, `BundleAssetLayout`, `--coords`, `--tight-label-masks`, `--split-panels`, `--preserve-vectors`) and `RenderPageOptions`.
 * **`Configuration/`**: `MelomgDefaultsProfile` encapsulated settings entity.
 
 ### `src/core/Melomg.Application` (`net10.0`, Domain + DI Abstractions Only)
@@ -227,24 +231,24 @@ melomg/
 * **`Kernel/KernelPorts.cs`**: `IIdGenerator`, `IWorkingDirectoryProvider`, `IWorkspaceFileSystem`, and `RenderedRgbBitmap`.
 * **`Documents/`**: `DocumentsPorts` (`IDocumentWorkspaceRepository`, `IQaOverlayStore`, `IDocumentCacheStore`), `AddressResolver`, `DocumentDtos`, `ListDocumentsHandler`, `DeleteTargetHandler`, `AddManualFigureHandler`, `PatchTargetHandler`, `AddFigureMaskHandler`, `RemoveFigureMaskHandler`, `ClearFigureMasksHandler`, `GetCacheStatusHandler`, `ClearCacheHandler`.
 * **`Models/`**: `ModelsPorts` (`IModelSettingsRepository`, `IOnnxModelInspector`, `IOnnxRuntimeManager`) and `ModelAndRuntimeUseCases` (`GetModelInfo`, `SetModel`, `SetModelThreshold`, `ResetModel`, `GetRuntimeStatus`, `InstallRuntime`, `UninstallRuntime`).
-* **`PdfAnalysis/PdfAnalysisPorts.cs`**: `IPdfPageRenderer`/`IPdfRenderSession`, `IPdfIngestionEngine`, `IFigureLabelDetector`, `IPdfTextExtractor`, `PdfIngestionAnalysis`, `SourcePdfIdentity`, `DetectedFigureCandidate`, `DetectedTextLabel`.
-* **`Extraction/`**: `ExtractionPorts` (`IFigureImageExtractor`, `IPageSnapshotExporter`, `IFigureContourSegmenter`, `IBitmapTextBoxDetector`) and `RenderPagesHandler`.
+* **`PdfAnalysis/PdfAnalysisPorts.cs`**: `IPdfPageRenderer`/`IPdfRenderSession`, `IPdfIngestionEngine`, `IFigureLabelDetector`, `IPdfTextExtractor`, `IPdfTableExtractor`, `IPdfVectorExporter`, `ISubPanelDetector`, `PdfIngestionAnalysis`, `SourcePdfIdentity`, `DetectedFigureCandidate`, `DetectedTextLabel`, `DetectedSubPanel`.
+* **`Extraction/`**: `ExtractionPorts` (`IFigureImageExtractor`, `IPageSnapshotExporter`, `IFigureContourSegmenter`, `IBitmapTextBoxDetector`, `ImageCoordinatesDocument`, `ImageElementCoordinate`) and `RenderPagesHandler`.
 * **`Configuration/`**: `ConfigurationPorts` (`IDefaultSettingsRepository`, `IControlPanelHost`) and `ConfigurationUseCases` (`GetDefaults`, `UpdateDefaults`, `ResetDefaults`, `GetControlPanelState`).
-* **`Orchestration/`**: Multi-domain workflows (`IngestPdfHandler`, `ExtractFiguresHandler`, `ExtractTextHandler`, `GetTargetHandler`, `ListFigureMasksHandler`, `AutoMaskFigureLabelsHandler`, `LintDocumentHandler`, `PdfAnalysisOrchestratorHelper`).
+* **`Orchestration/`**: Multi-domain workflows (`IngestPdfHandler`, `ExtractFiguresHandler`, `ExtractTextHandler`, `BundleDocumentHandler`, `GetTargetHandler`, `ListFigureMasksHandler`, `AutoMaskFigureLabelsHandler`, `LintDocumentHandler`, `PdfAnalysisOrchestratorHelper`).
 
 ### `src/core/Melomg.Infrastructure` (`net10.0`, Per-Domain Adapters)
 * **`DependencyInjection.cs`**: Per-domain DI composition (`AddInfrastructureKernel`, `AddInfrastructureDocumentsDomain`, `AddInfrastructureModelsDomain`, `AddInfrastructurePdfAnalysisDomain`, `AddInfrastructureExtractionDomain`, `AddInfrastructureConfigurationDomain`).
 * **`Kernel/`**: `MelomgStorageOptions`, `WorkingDirectoryProvider`, `FileSystemWorkspaceService`, `PathFileHelpers`, `MonotonicTimestampIdGenerator`, `SqliteSettingsDatabase` (shared `melomg_settings.db` connection/bootstrap), `KernelJsonContext`.
-* **`Documents/`**: `SqliteDocumentWorkspaceRepository`, `SqliteWorkspaceMapper`, `DocumentCacheStore`, `FileSystemQaOverlayStore`, `WorkspaceArtifactCleaner`, `RgbCanvasPrimitives`, `PixelContourExtractor`, `DocumentsJsonContext`.
-* **`Models/`**: `SqliteModelSettingsRepository`, `OnnxProtobufEngine`, `OnnxProtobufCodec`, `OnnxRuntimeManager`, `NativeOnnxRuntimeSessionHost`, `RuntimePackageDownloader`, `YoloLayoutDecoder`, `RuntimeManifestJsonContext`.
-* **`PdfAnalysis/`**: `PdfiumPageRenderer`, `HybridOnnxPdfIngestionEngine`, `PdfObjectScanner`, `PdfContentStreamParser`, `PdfToUnicodeDecoder`, `PdfSceneModels`, `PdfTextStructureExtractor`, `PageFigureDetector`, `CaptionAnchorMatcher`, `VisualBoxRefiner`.
-* **`Extraction/`**: `PngJpegFigureExtractor`, `Encoders/` (`PngRgbEncoder`, `JpegBaselineEncoder`), `ImageObfuscator`, `OverlayDrawer`, `OnnxAuxiliaryRunners` (`OnnxSegmentationRunner`, `OnnxTextBoxDetector`), `FigureMetadataJsonContext`, `FigureManifestJsonContext`.
+* **`Documents/`**: `SqliteDocumentWorkspaceRepository`, `SqliteWorkspaceMapper`, `DocumentCacheStore`, `FileSystemQaOverlayStore`, `WorkspaceArtifactCleaner`, `RgbCanvasPrimitives`, `PixelContourExtractor` (tight bounds, contour tracing, opt-in ink snapping, oriented PCA quad fitting), `DocumentsJsonContext`.
+* **`Models/`**: `SqliteModelSettingsRepository`, `OnnxProtobufEngine`, `OnnxProtobufCodec`, `OnnxRuntimeManager`, `NativeOnnxRuntimeSessionHost`, `RuntimePackageDownloader`, `YoloLayoutDecoder` (open multi-category decoding), `RuntimeManifestJsonContext`.
+* **`PdfAnalysis/`**: `PdfiumPageRenderer`, `HybridOnnxPdfIngestionEngine`, `PdfObjectScanner`, `PdfContentStreamParser`, `PdfToUnicodeDecoder`, `PdfSceneModels`, `PdfTextStructureExtractor`, `PdfTableStructureExtractor`, `PdfVectorSvgExporter`, `SubPanelDetector`, `PageFigureDetector`, `CaptionAnchorMatcher`, `VisualBoxRefiner`.
+* **`Extraction/`**: `PngJpegFigureExtractor`, `Encoders/` (`PngRgbEncoder`, `JpegBaselineEncoder`), `ImageObfuscator`, `OverlayDrawer`, `OnnxAuxiliaryRunners` (`OnnxSegmentationRunner`, `OnnxTextBoxDetector`), `FigureMetadataJsonContext`, `FigureManifestJsonContext`, `ImageCoordinatesJsonContext`.
 * **`Configuration/`**: `SqliteDefaultsRepository`, `HttpControlPanelHost`, `ControlPanelPageBuilder`, `ControlPanelJsonContext`, `DefaultsSettingsJsonContext`.
 
 ### `src/apps/Melomg.Cli` (`net10.0`, `win-x64` CLI Composition Root)
 * **`Hosting/CliApplicationRunner.cs`**: Composition root (`AddCli`, `BuildServiceProvider`, `ExecuteAsync`) — the sole namespace permitted to reference `Melomg.Infrastructure`.
-* **`Parsing/CommandDispatcher.cs`**, **`Abstractions/`**, **`Commands/`**: Stateless 18-verb CLI (`prime`, `spec`, `version`, `ingest`, `get`, `ls`, `rm`, `patch`, `add`, `mask`, `extract`, `text`, `render`, `batch`, `check`, `model`, `runtime`, `cache`, `config`) with source-generated `MelomgCliJsonContext`.
+* **`Parsing/CommandDispatcher.cs`**, **`Abstractions/`**, **`Commands/`**: Stateless 20-verb CLI (`prime`, `spec`, `version`, `ingest`, `get`, `ls`, `rm`, `patch`, `add`, `mask`, `extract`, `text`, `bundle`, `render`, `batch`, `check`, `model`, `runtime`, `cache`, `config`) with source-generated `MelomgCliJsonContext`.
 
 ### `tests/` (xUnit Test Suites)
-* **`Melomg.ArchitectureTests/`**: Enforces horizontal Clean Architecture layers, 6-domain + `Orchestration` 2D vertical isolation (0 exceptions), zero direct filesystem/environment calls in Application, `CliOutsideHosting` Infrastructure isolation, domain entity encapsulation, visual `FigureCategory` allowlist, zero `System.Console`, and unified assembly versioning.
-* **`Melomg.CliTests/`** & **`Melomg.UnitTests/`**: End-to-end CLI contract, domain, SQLite, PDF parsing, ONNX, extraction, and regression tests.
+* **`Melomg.ArchitectureTests/`**: Enforces horizontal Clean Architecture layers, 6-domain + `Orchestration` 2D vertical isolation (0 exceptions), zero direct filesystem/environment calls in Application, `CliOutsideHosting` Infrastructure isolation, domain entity encapsulation, open `FigureCategory` coverage, zero `System.Console`, and unified assembly versioning.
+* **`Melomg.CliTests/`** & **`Melomg.UnitTests/`**: End-to-end CLI contract, domain, SQLite, PDF parsing, ONNX, extraction, table, bundle, and regression tests.

@@ -9,21 +9,22 @@ public sealed class PrimeCliCommand : CliCommand
 {
     public const string GrammarCard =
         """
-        melomg — Agent-first PDF image/diagram crop extractor (crop-only, no tables/boxes/formulas).
+        melomg — Agent-first PDF region, table, text & bundle extractor (figures, diagrams, charts, tables, formulas, boxes, algorithms, sub-panels, SVGs).
         Env: MELOMG_AGENT=1 => --json (minified). MELOMG_APP_DATA=<dir> | --app-data <dir> | -o <dir> | --
 
         ADDR: <docId> | <docId>#<num> (e.g. #2.1) | <docId>#f<idx> | <docId>#p<page> | <docId>#n:<num> | <figId>
 
         CMDS:
           prime [--format grammar|agents-md]    This grammar card or compact AGENTS.md reference
-          spec [topic...]                       Micro-docs: extract patch mask batch vocab onnx errors
+          spec [topic...]                       Micro-docs: extract bundle patch mask batch vocab onnx errors
           ingest <pdf|dir|docId> [-o dir] [opts] Ingest PDF -> returns vocab + outline + anomalies (--project, --refresh, --retain-db, --offline, --quiet, --verbose)
-          get <addr> [--view outline|full|ids]  Inspect doc or figure (--page, --category, --min-conf)
+          get <addr> [--view outline|full|ids]  Inspect doc or item (--page, --category, --min-conf)
           ls [dir]                              List workspaces
-          extract <addr|pdf> [nums|all...] [-o dir] [opts] Crop figure(s) to PNG/JPG; natural queries (e.g. "Fig. 2.1"), dedup reuse with --retain-db (--quality, --dpi, --manifest, --include-caption, --mask-all, --mask-match <pat>, --detect-labels, --tight-bounds, --contour, --naming number|id, --quiet)
-          text <pdf|docId|docId#pN> [opts]      Extract headings/paragraphs in reading order (cached in Doc_*.db; --pages, --format markdown|json)
-          patch <addr> [file|-] [--set k=v]... [--move idx:shift|exchange] Update title or figure bbox/caption/label/num/category/order
-          add <docId> <p> <x> <y> <w> <h>       Register manual figure (--category figure|diagram|chart, --num, --label, --caption)
+          extract <addr|pdf> [nums|all...] [-o dir] [opts] Extract figure(s)/table(s)/formula(s)/box(es) (--table-format image|markdown|both, --coords, --tight-label-masks, --mask-padding n, --split-panels, --preserve-vectors, --quality, --dpi, --manifest, --include-caption, --mask-all, --mask-match <pat>, --detect-labels, --tight-bounds, --contour, --quiet)
+          text <pdf|docId|docId#pN> [opts]      Extract headings (H1-H4), paragraphs & Markdown tables (--pages, --heading <query>, --level 1..4, --no-tables, --format markdown|json)
+          bundle <pdf|docId|docId#pN> [-o dir]  Combined text + image + table bundle with heading/page folder routing (--split heading|page|none, --split-level 1..4, --folder-threshold 1..4, --asset-layout assigned|bulk, --table-format image|markdown|both, --coords, --split-panels, --preserve-vectors)
+          patch <addr> [file|-] [--set k=v]... [--move idx:shift|exchange] Update title or item bbox/caption/label/num/category/order
+          add <docId> <p> <x> <y> <w> <h>       Register manual region (--category figure|diagram|chart|table|formula|box|algorithm|region, --num, --label, --caption)
           mask <figAddr> <ls|add|auto|rm|clear> Manage rectangular or --polygon label redaction masks
           render <docId> <p|all> [-o dir] [--overlay] Render full page(s) for QA
           rm <addr>                             Delete workspace or figure immediately
@@ -59,11 +60,11 @@ public sealed class PrimeCliCommand : CliCommand
         return
             """
             ## `melomg` PDF Extraction & Label Masking Reference
-            - Crop-only figure/diagram/chart extractor (`--json` or `MELOMG_AGENT=1`; exits `0` OK, `2` validation, `3` not found, `4` conflict).
-            - One-shot extract (auto-reuses retained `Doc_*` store by SHA-256/path): `melomg extract <pdf> "Fig. 2.1" -o ./assets --quality high --retain-db`
-            - Selectors: natural prefixes (`Figure`/`Fig.`/`Diagram`/`Chart`/`Plate`/`Image`/`#`) stripped; `all`, `fN`, `pN`, `n:<num>` preserved.
-            - Label masking: `--mask-all`, `--mask-match <pat>`, `--mask-style solid|blur|pixelate|whiteout`, or `melomg mask <docId>#<num> <ls|add|auto|rm|clear>`.
-            - QA & manifest: `melomg ingest <pdf> --retain-db --offline`, `melomg render <docId> <p> --overlay`, `melomg extract <docId> all -o ./assets --manifest`.
+            - Multi-category extractor (`figure|diagram|chart|table|formula|box|algorithm|region`; `--json` or `MELOMG_AGENT=1`; exits `0` OK, `2` validation, `3` not found, `4` conflict).
+            - Extract (auto-reuses retained `Doc_*` store): `melomg extract <pdf> "Fig. 2.1" -o ./assets --quality high --coords --table-format both --retain-db`
+            - Bundle (heading/page split + folder routing): `melomg bundle <pdf> -o ./out --split heading --split-level 2 --asset-layout assigned`
+            - Text (H1-H4 + Markdown tables): `melomg text <pdf|docId> --pages 1-5 --heading "Mitosis" --level 2`
+            - Masking & extras: `--coords` (`.coords.json`), `--tight-label-masks`, `--mask-all`, `melomg mask <docId>#<num> <ls|add|auto|rm|clear>`, `--split-panels`, `--preserve-vectors`.
             """.Replace("\r\n", "\n");
     }
 
@@ -130,8 +131,14 @@ public sealed class SpecCliCommand : CliCommand
               --mask-match <patterns>   (comma-separated literal/glob/regex patterns, 250ms timeout)
               --mask-style solid|blur|pixelate|whiteout
               --mask-color <#RRGGBB>
+              --mask-padding 0..20      (pixel margin around masks; default 1)
+              --tight-label-masks       (opt-in pixel ink snapping for label masks; off by default)
               --no-masks                (ignore saved masks)
               --detect-labels           (emit normalized label boxes in JSON/.meta.json without modifying PNG pixels)
+              --coords                  (emit standalone lightweight <stem>.coords.json element coordinate array)
+              --table-format image|markdown|both (for Table items: crop image, GFM .md table, or both)
+              --split-panels            (detect and extract sub-panels like (a), (b) as separate crops)
+              --preserve-vectors        (export raw vector/chemical-scheme paths alongside crops as <stem>.svg)
               --tight-bounds            (trim excess whitespace to exact foreground pixel boundaries)
               --contour                 (extract exact outer silhouette contour polygon in JSON/.meta.json)
               --meta                    (emit .meta.json sidecar per image)
@@ -140,6 +147,23 @@ public sealed class SpecCliCommand : CliCommand
               --retain-db               (keep %LOCALAPPDATA%/Meloberry/melomg/cache/docs/Doc_*.db after extraction)
               --offline                 (skip runtime auto-install)
               --quiet | --verbose       (omit or expand artifact details)
+            """),
+        ("bundle", "Combined heading/page-wise text, image, and table bundling with folder routing",
+            """
+            # bundle
+            Syntax: melomg bundle <pdfPath|docId|docId#pN> [-o dir] [opts]
+            Splits text into singular files for higher-level headings (< --folder-threshold) and flat folders
+            (no nesting, with '> **Part of:** ...' parent breadcrumbs) for lower-level headings (>= --folder-threshold) or pages.
+            Options:
+              --split heading|page|none          (default heading)
+              --split-level 1..4                 (default 2)
+              --folder-threshold 1..4            (default 2: L1 -> single .md file, L2..L4 -> flat folders)
+              --heading <query>                  (filter to matching section/parent heading)
+              --pages <range|all>                (restrict pages)
+              --no-images                        (text-only bundle)
+              --asset-layout assigned|bulk       (assigned places images in matching section folder; bulk groups into assets/)
+              --table-format image|markdown|both (default both)
+              --coords | --tight-label-masks | --split-panels | --preserve-vectors | --meta | --retain-db | --offline
             """),
         ("patch", "Surgical partial updates via --set, --move, or JSON/stdin",
             """
@@ -183,21 +207,21 @@ public sealed class SpecCliCommand : CliCommand
         ("vocab", "Automatic PDF vocabulary detection and number-only targeting",
             """
             # vocab
-            melomg scans PDF captions during ingestion, rejects inline prose references ("Figure 2.1 shows..."),
-            and rejects non-figure artifacts (Table, Box, Callout, Equation, Formula, Algorithm).
+            melomg scans PDF captions across figures, diagrams, charts, tables, boxes, formulas, and algorithms,
+            while rejecting inline prose references ("Figure 2.1 shows...").
             Detected 'vocab' + anomaly lint returned on 'ingest' & 'check':
               { "primary": "Fig.", "prefixes": ["Fig."], "style": "hierarchical", "numbered": 6, "unnumbered": 0 }
               anomalies?: [Anomaly.SequenceGap, Anomaly.DuplicateNumber, Anomaly.OutOfOrderNumber, Anomaly.UnnumberedFigure, Anomaly.LowConfidence], suspectPages?: [5, 6]
             Targeting:
-              Caller only supplies the number: #2.1 or 'extract <docId> 2.1 2.4' or 'extract ./paper.pdf 2.1'.
+              Caller only supplies the number: #2.1 or 'extract <docId> 2.1 2.4' or 'extract ./paper.pdf "Table 2.1"'.
               Sub-panels: #2.1 expands to 2.1a, 2.1b on 'extract' if parent 2.1 does not exist; use #2.1a or #f<idx> for single-target edits.
               Escape #f<n> / #p<n> collisions with #n:<num> (e.g. #n:p2).
             """),
-        ("onnx", "ONNX Runtime, DocLayout-YOLO allowlist, and structural exclusion",
+        ("onnx", "ONNX Runtime, open multi-category layout decoding, and Tier-2 auxiliary slots",
             """
             # onnx
-            Allowed FigureCategory enum: ONLY figure, diagram, chart (Table, Formula, Box are structurally absent).
-            Neural decoder & PDF vector/visual heuristics drop tables, booktabs rule-tables, shaded/bordered prose callout boxes, and formulas.
+            Open FigureCategory enum: figure, diagram, chart, table, formula, box, algorithm, region (no allowlist drops).
+            DocLayout-YOLO and PDF heuristics detect figures, diagrams, charts, tables, formulas, callout boxes, algorithms, and compact vector/chemical schemes.
             Commands:
               melomg runtime status | install [--provider directml|cpu] [--skip-model] [--force] | uninstall [--keep-model]
               melomg model info | set <onnxPath> [--confidence 0.05..0.99] [--iou 0.10..0.95] | threshold <conf> [iou] | reset

@@ -263,7 +263,7 @@ public sealed class WorkspaceAndLintTests
                 await using var cmd = conn.CreateCommand();
                 cmd.CommandText = """
                     INSERT INTO DocumentFigures (Id, SortIndex, PageNumber, PageFigureIndex, Category, BboxX, BboxY, BboxW, BboxH, Confidence, Source, Label, Caption)
-                    VALUES ('Fig_InvalidTable', 98, 1, 98, 'table', 20, 20, 100, 80, 0.90, 'onnx', 'Table 1', 'Table 1');
+                    VALUES ('Fig_InvalidCat', 98, 1, 98, 'unsupported_cat_xyz', 20, 20, 100, 80, 0.90, 'onnx', 'Bad 1', 'Bad 1');
                     """;
                 await cmd.ExecuteNonQueryAsync();
             }

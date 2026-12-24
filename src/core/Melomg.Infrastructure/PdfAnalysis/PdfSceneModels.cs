@@ -4,10 +4,14 @@ namespace Melomg.Infrastructure.PdfAnalysis;
 
 public sealed record ParsedImagePlacement(BoundingBox Box);
 
+public sealed record ParsedVectorSegment(double X1, double Y1, double X2, double Y2);
+
 public sealed record ParsedVectorShape(
     bool IsRectangle,
     BoundingBox Bounds,
-    int SegmentCount);
+    int SegmentCount,
+    IReadOnlyList<ParsedVectorSegment>? Segments = null,
+    bool IsFilled = false);
 
 public sealed record ParsedTextSpan(
     double X,

@@ -30,7 +30,8 @@ public sealed class SqliteDefaultsRepository(SqliteSettingsDatabase settingsDb) 
                 dto.IncludeCaption, dto.IncludeMetadata, dto.EmitManifest, dto.TightBounds, dto.ExtractContour,
                 dto.MaskStyle, dto.MaskColorHex, dto.MaskMode, dto.PreferPolygonMasks,
                 dto.DefaultProvider, dto.AutoInstallRuntime, dto.OfflineByDefault,
-                dto.TextFormat, dto.ExcludeHeadersFooters, dto.DeHyphenate, dto.NormalizeLigatures);
+                dto.TextFormat, dto.ExcludeHeadersFooters, dto.DeHyphenate, dto.NormalizeLigatures,
+                dto.TightLabelMasks, dto.MaskPaddingPx, dto.EmitCoords, dto.TableFormat, dto.SplitPanels, dto.PreserveVectors);
         }
         catch
         {

@@ -11,26 +11,27 @@ namespace Melomg.Cli.Commands;
 
 public sealed class ExtractCliCommand : CliCommand
 {
-    private const string UsageText = "extract <addr|pdfPath> [nums|all...] [-o dir] [--format png|jpg] [--dpi 72..600] [--quality 1..100|low|medium|high|max] [--padding 0..100] [--include-caption] [--mask-all] [--mask-match pat] [--mask-style solid|blur|pixelate|whiteout] [--mask-color #RRGGBB] [--no-masks] [--meta] [--manifest] [--keep-overlay] [--retain-db] [--offline] [--quiet] [--verbose] [--confidence 0.05..0.99]";
+    private const string UsageText = "extract <addr|pdfPath> [nums|all...] [-o dir] [--format png|jpg] [--dpi 72..600] [--quality 1..100|low|medium|high|max] [--padding 0..100] [--include-caption] [--mask-all] [--mask-match pat] [--mask-style solid|blur|pixelate|whiteout] [--mask-color #RRGGBB] [--mask-padding 0..20] [--tight-label-masks] [--no-masks] [--detect-labels] [--coords] [--table-format image|markdown|both] [--split-panels] [--preserve-vectors] [--tight-bounds] [--contour] [--meta] [--manifest] [--keep-overlay] [--retain-db] [--offline] [--quiet] [--verbose] [--confidence 0.05..0.99]";
 
     public ExtractCliCommand()
         : base(new CommandDescriptor(
             Verb: "extract",
             Usage: UsageText,
-            Description: "Renders PDF page regions and crops image/diagram figures as PNG or JPEG with configurable quality.",
+            Description: "Renders PDF page regions and crops figures, diagrams, charts, tables, formulas, boxes, and algorithms (plus table Markdown, coords sidecars, sub-panels, and raw vector SVGs).",
             HandlerType: typeof(Handler),
             Examples:
             [
                 "melomg extract Doc_2026...#2.1 -o ./assets --quality high",
-                "melomg extract Doc_2026... all -o ./assets --manifest",
-                "melomg extract ./paper.pdf 2.1 -o ./assets --quality high",
-                "melomg extract Doc_2026... all -o ./assets --mask-all --mask-style blur"
+                "melomg extract Doc_2026... all -o ./assets --table-format both --coords --manifest",
+                "melomg extract ./paper.pdf 2.1 -o ./assets --split-panels --preserve-vectors",
+                "melomg extract Doc_2026... all -o ./assets --mask-all --tight-label-masks --mask-style blur"
             ],
             AllowedOptions: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "format", "dpi", "quality", "padding",
-                "include-caption", "mask-all", "mask-match", "mask-style", "mask-color",
-                "no-masks", "detect-labels", "tight-bounds", "contour", "meta", "manifest",
+                "include-caption", "mask-all", "mask-match", "mask-style", "mask-color", "mask-padding", "tight-label-masks",
+                "no-masks", "detect-labels", "coords", "table-format", "split-panels", "preserve-vectors",
+                "tight-bounds", "contour", "meta", "manifest",
                 "keep-overlay", "retain-db", "offline", "quiet", "verbose", "confidence"
             }))
     {
@@ -49,6 +50,8 @@ public sealed class ExtractCliCommand : CliCommand
                 return dpiErr;
             if (!CliCommandHelpers.TryGetIntOption(context, "padding", out var padOpt, out int padErr))
                 return padErr;
+            if (!CliCommandHelpers.TryGetIntOption(context, "mask-padding", out var maskPadOpt, out int mpErr))
+                return mpErr;
             if (!CliCommandHelpers.TryGetDoubleOption(context, "confidence", out var confOpt, out int confErr))
                 return confErr;
 
@@ -65,8 +68,17 @@ public sealed class ExtractCliCommand : CliCommand
             bool maskAll = context.NamedOptions.ContainsKey("mask-all");
             bool detectLabelsOnly = context.NamedOptions.ContainsKey("detect-labels") ||
                                     (!maskAll && savedDefaults.MaskMode == MaskOutputMode.MetadataOnly);
+            bool emitCoords = context.NamedOptions.ContainsKey("coords") || savedDefaults.EmitCoords;
             bool tightBounds = context.NamedOptions.ContainsKey("tight-bounds") || savedDefaults.TightBounds;
+            bool tightLabelMasks = context.NamedOptions.ContainsKey("tight-label-masks") || savedDefaults.TightLabelMasks;
+            int? effectiveMaskPadding = maskPadOpt ?? (tightLabelMasks ? null : savedDefaults.MaskPaddingPx);
             bool extractContour = context.NamedOptions.ContainsKey("contour") || savedDefaults.ExtractContour;
+            bool splitPanels = context.NamedOptions.ContainsKey("split-panels") || savedDefaults.SplitPanels;
+            bool preserveVectors = context.NamedOptions.ContainsKey("preserve-vectors") || savedDefaults.PreserveVectors;
+            context.NamedOptions.TryGetValue("table-format", out var tableFmtOpt);
+            string effectiveTableFormat = !string.IsNullOrWhiteSpace(tableFmtOpt)
+                ? tableFmtOpt
+                : ExtractionOptions.FormatTableFormat(savedDefaults.TableFormat);
             bool ignoreSavedMasks = context.NamedOptions.ContainsKey("no-masks");
             bool includeMetadata = context.NamedOptions.ContainsKey("meta") || savedDefaults.IncludeMetadata;
             bool keepOverlay = context.NamedOptions.ContainsKey("keep-overlay");
@@ -125,7 +137,13 @@ public sealed class ExtractCliCommand : CliCommand
                     OnProgress: progressCb,
                     DetectLabelsOnly: detectLabelsOnly,
                     TightBounds: tightBounds,
-                    ExtractContour: extractContour),
+                    ExtractContour: extractContour,
+                    TableFormat: effectiveTableFormat,
+                    EmitCoords: emitCoords,
+                    TightLabelMasks: tightLabelMasks,
+                    MaskPaddingPx: effectiveMaskPadding,
+                    SplitPanels: splitPanels,
+                    PreserveVectors: preserveVectors),
                 context.CancellationToken);
 
             if (!res.IsSuccess)
@@ -142,6 +160,16 @@ public sealed class ExtractCliCommand : CliCommand
                 {
                     string numTag = string.IsNullOrWhiteSpace(art.FigureNumber) ? $"#f{art.Index}" : $"#{art.FigureNumber}";
                     string maskTag = art.AppliedMasks.Count > 0 ? $", {art.AppliedMasks.Count} mask(s)" : "";
+                    string primaryOut = !string.IsNullOrWhiteSpace(art.OutputImagePath)
+                        ? art.OutputImagePath
+                        : (art.OutputMarkdownPath ?? string.Empty);
+                    string extras = string.Join("",
+                        new[]
+                        {
+                            !string.IsNullOrWhiteSpace(art.OutputImagePath) && !string.IsNullOrWhiteSpace(art.OutputMarkdownPath) ? $" +md:{art.OutputMarkdownPath}" : "",
+                            !string.IsNullOrWhiteSpace(art.CoordsJsonPath) ? $" +coords:{art.CoordsJsonPath}" : "",
+                            !string.IsNullOrWhiteSpace(art.VectorSvgPath) ? $" +svg:{art.VectorSvgPath}" : ""
+                        });
                     if (verbose)
                     {
                         string catTag = string.IsNullOrWhiteSpace(art.Category) ? "" : $", {art.Category}";
@@ -149,11 +177,11 @@ public sealed class ExtractCliCommand : CliCommand
                         string capPreview = string.IsNullOrWhiteSpace(art.Caption)
                             ? ""
                             : $"  \"{(art.Caption.Length > 80 ? art.Caption[..80] + "..." : art.Caption)}\"";
-                        sb.AppendLine($"  {numTag,-8} {art.FigureId} (p{art.PageNumber}, {art.PixelWidth}x{art.PixelHeight}px, {art.FileSizeBytes} B{catTag}{confTag}{maskTag}) -> {art.OutputImagePath}{capPreview}");
+                        sb.AppendLine($"  {numTag,-8} {art.FigureId} (p{art.PageNumber}, {art.PixelWidth}x{art.PixelHeight}px, {art.FileSizeBytes} B{catTag}{confTag}{maskTag}) -> {primaryOut}{extras}{capPreview}");
                     }
                     else
                     {
-                        sb.AppendLine($"  {numTag,-8} {art.FigureId} (p{art.PageNumber}, {art.PixelWidth}x{art.PixelHeight}px, {art.FileSizeBytes} B{maskTag}) -> {art.OutputImagePath}");
+                        sb.AppendLine($"  {numTag,-8} {art.FigureId} (p{art.PageNumber}, {art.PixelWidth}x{art.PixelHeight}px, {art.FileSizeBytes} B{maskTag}) -> {primaryOut}{extras}");
                     }
                 }
             }

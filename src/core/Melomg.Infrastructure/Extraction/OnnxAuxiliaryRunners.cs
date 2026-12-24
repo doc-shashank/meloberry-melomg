@@ -145,6 +145,7 @@ public sealed class OnnxTextBoxDetector(
                 visited[start] = true;
                 queue.Enqueue(start);
                 int minX = x, maxX = x, minY = y, maxY = y, count = 0;
+                var componentPts = new List<(double X, double Y)>();
 
                 while (queue.Count > 0)
                 {
@@ -152,6 +153,7 @@ public sealed class OnnxTextBoxDetector(
                     int cx = cur % mapW, cy = cur / mapW;
                     minX = Math.Min(minX, cx); maxX = Math.Max(maxX, cx);
                     minY = Math.Min(minY, cy); maxY = Math.Max(maxY, cy);
+                    componentPts.Add((cx + 0.5, cy + 0.5));
                     count++;
 
                     for (int dy = -1; dy <= 1; dy++)
@@ -189,10 +191,29 @@ public sealed class OnnxTextBoxDetector(
                 double bw = bwPx * ptPerPxX;
                 double bh = bhPx * ptPerPxY;
 
+                // Fit an oriented quad in PDF points for rotated/skewed bitmap labels
+                IReadOnlyList<PdfPoint>? quadPts = null;
+                var fitted = PixelContourExtractor.FitOrientedQuad(componentPts);
+                if (fitted is { Count: 4 })
+                {
+                    var mapped = fitted.Select(pt =>
+                    {
+                        double mxPx = Math.Clamp(((pt.X * mapToInX) - padX) / Math.Max(1e-6, scale), 0, bmpW);
+                        double myPx = Math.Clamp(((pt.Y * mapToInY) - padY) / Math.Max(1e-6, scale), 0, bmpH);
+                        return new PdfPoint(
+                            Math.Round(cropBoxPts.X + mxPx * ptPerPxX, 2),
+                            Math.Round(cropBoxPts.Y + myPx * ptPerPxY, 2));
+                    }).ToList();
+                    var q = new PdfQuad(mapped[0], mapped[1], mapped[2], mapped[3]);
+                    if (!q.IsAxisAligned())
+                        quadPts = mapped;
+                }
+
                 results.Add(new DetectedTextLabel(
                     new BoundingBox(Math.Round(bx, 2), Math.Round(by, 2), Math.Round(Math.Max(1, bw), 2), Math.Round(Math.Max(1, bh), 2)),
                     $"BitmapLabel_{labelSeq++}",
-                    Math.Round(Math.Max(6.0, bh * 0.85), 2)));
+                    Math.Round(Math.Max(6.0, bh * 0.85), 2),
+                    quadPts));
             }
         }
 

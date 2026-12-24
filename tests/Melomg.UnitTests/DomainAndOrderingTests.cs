@@ -219,18 +219,20 @@ public sealed class DomainAndOrderingTests
     }
 
     [Fact]
-    public void DomainCategories_RejectTablesFormulasBoxes_And_NormalizerParsesVocabAndNumbers()
+    public void DomainCategories_SupportAllTargets_And_NormalizerParsesVocabAndNumbers()
     {
         Assert.True(DocumentFigure.TryParseCategory("figure", out var figCat) && figCat == FigureCategory.Figure);
         Assert.True(DocumentFigure.TryParseCategory("diagram", out var diagCat) && diagCat == FigureCategory.Diagram);
         Assert.True(DocumentFigure.TryParseCategory("chart", out var chartCat) && chartCat == FigureCategory.Chart);
+        Assert.True(DocumentFigure.TryParseCategory("table", out var tblCat) && tblCat == FigureCategory.Table);
+        Assert.True(DocumentFigure.TryParseCategory("formula", out var formCat) && formCat == FigureCategory.Formula);
+        Assert.True(DocumentFigure.TryParseCategory("equation", out var eqCat) && eqCat == FigureCategory.Formula);
+        Assert.True(DocumentFigure.TryParseCategory("box", out var boxCat) && boxCat == FigureCategory.Box);
+        Assert.True(DocumentFigure.TryParseCategory("algorithm", out var algCat) && algCat == FigureCategory.Algorithm);
+        Assert.True(DocumentFigure.TryParseCategory("region", out var regCat) && regCat == FigureCategory.Region);
+        Assert.False(DocumentFigure.TryParseCategory("unknown_gibberish", out _));
 
-        Assert.False(DocumentFigure.TryParseCategory("table", out _));
-        Assert.False(DocumentFigure.TryParseCategory("formula", out _));
-        Assert.False(DocumentFigure.TryParseCategory("equation", out _));
-        Assert.False(DocumentFigure.TryParseCategory("box", out _));
-
-        // Valid visual captions & sub-panels
+        // Valid captions across figures, diagrams, tables, boxes, formulas, algorithms & sub-panels
         Assert.True(FigureNumberNormalizer.TryParseFigureCaption("Fig. 2.1 Cellular injury pathways.", out var p1));
         Assert.Equal("Fig.", p1.Prefix);
         Assert.Equal("2.1", p1.Number);
@@ -241,12 +243,16 @@ public sealed class DomainAndOrderingTests
         Assert.Equal("1.2(b)", p2.Number);
         Assert.Equal("1.2b", p2.NormalizedNumber);
 
-        // Prose references and non-figure artifacts must be rejected
+        Assert.True(FigureNumberNormalizer.TryParseFigureCaption("Table 1.1 Summary of findings", out var pt));
+        Assert.Equal("Table", pt.Prefix);
+        Assert.Equal("1.1", pt.NormalizedNumber);
+
+        Assert.True(FigureNumberNormalizer.TryParseFigureCaption("Box 2.1 Clinical features", out var pb));
+        Assert.Equal("Box", pb.Prefix);
+        Assert.Equal("2.1", pb.NormalizedNumber);
+
+        // Inline prose references must still be rejected
         Assert.False(FigureNumberNormalizer.TryParseFigureCaption("Figure 2.1 shows how ATP depletion occurs.", out _));
-        Assert.False(FigureNumberNormalizer.TryParseFigureCaption("Table 1.1 Summary of findings", out _));
-        Assert.False(FigureNumberNormalizer.TryParseFigureCaption("Box 2.1 Clinical features", out _));
-        Assert.True(FigureNumberNormalizer.IsNonFigureArtifactCaption("Table 3.2: Morphologic comparison"));
-        Assert.True(FigureNumberNormalizer.IsNonFigureArtifactCaption("Box 4-1 Key points"));
 
         Assert.Equal("2.1", FigureNumberNormalizer.NormalizeLookupNumber("Fig. 2.1"));
         Assert.Equal("2.1", FigureNumberNormalizer.NormalizeLookupNumber("#2.1"));

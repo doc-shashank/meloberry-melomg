@@ -35,7 +35,13 @@ public sealed record ExtractFiguresCommand(
     Action<string, string, int?, int?, int?>? OnProgress = null,
     bool DetectLabelsOnly = false,
     bool TightBounds = false,
-    bool ExtractContour = false);
+    bool ExtractContour = false,
+    string? TableFormat = null,
+    bool EmitCoords = false,
+    bool TightLabelMasks = false,
+    int? MaskPaddingPx = null,
+    bool SplitPanels = false,
+    bool PreserveVectors = false);
 
 public sealed record ExtractFiguresResponse(
     string DocumentId,
@@ -75,7 +81,9 @@ public sealed class ExtractFiguresHandler(
             command.Format, command.Dpi, command.PaddingPx, command.IncludeCaption, command.ObfuscateAllLabels,
             command.ObfuscateLabelPatterns, command.IgnoreSavedMasks, command.ObfuscateStyle, command.ObfuscateColorHex,
             command.Quality, command.IncludeMetadata, command.EmitManifest,
-            command.DetectLabelsOnly, command.TightBounds, command.ExtractContour);
+            command.DetectLabelsOnly, command.TightBounds, command.ExtractContour,
+            command.TableFormat, command.EmitCoords, command.TightLabelMasks, command.MaskPaddingPx,
+            command.SplitPanels, command.PreserveVectors);
         if (!optionsResult.IsSuccess) return optionsResult.Error!;
 
         if (string.IsNullOrWhiteSpace(command.Target))
@@ -135,8 +143,7 @@ public sealed class ExtractFiguresHandler(
         command.OnProgress?.Invoke("done", $"Extracted {extractResult.Value.Count} figure(s).", extractResult.Value.Count, targets.Count, 100);
 
         var artifacts = extractResult.Value;
-        for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
-            targets[i].RecordExtraction(artifacts[i].OutputImagePath);
+        RecordPrimaryExtractions(targets, artifacts);
 
         if (command.RetainDatabase && !document.RetainDatabase) document.EnableDatabaseRetention();
 
@@ -314,8 +321,7 @@ public sealed class ExtractFiguresHandler(
         command.OnProgress?.Invoke("done", $"Extracted {extractResult.Value.Count} figure(s).", extractResult.Value.Count, targets.Count, 100);
 
         var artifacts = extractResult.Value;
-        for (int i = 0; i < targets.Count && i < artifacts.Count; i++)
-            targets[i].RecordExtraction(artifacts[i].OutputImagePath);
+        RecordPrimaryExtractions(targets, artifacts);
 
         if (command.RetainDatabase && !document.RetainDatabase) document.EnableDatabaseRetention();
 
@@ -337,5 +343,24 @@ public sealed class ExtractFiguresHandler(
             artifacts.Count, command.Quiet ? null : artifacts, cleanedOverlays, RetainedDatabase: true,
             DocumentVocabularyDto.FromDomain(document.Vocabulary), manifestPath,
             ReusedExisting: reusedExisting ? true : null);
+    }
+
+    private static void RecordPrimaryExtractions(
+        IReadOnlyList<DocumentFigure> targets,
+        IReadOnlyList<ExtractedFigureArtifact> artifacts)
+    {
+        var byId = targets.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        foreach (var art in artifacts)
+        {
+            if (art.ParentFigureId is not null)
+                continue;
+            if (!byId.TryGetValue(art.FigureId, out var fig))
+                continue;
+            string? path = !string.IsNullOrWhiteSpace(art.OutputImagePath)
+                ? art.OutputImagePath
+                : art.OutputMarkdownPath;
+            if (!string.IsNullOrWhiteSpace(path))
+                fig.RecordExtraction(path);
+        }
     }
 }

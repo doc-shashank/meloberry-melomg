@@ -225,13 +225,29 @@ internal static class ControlPanelPageBuilder
               <label>Padding (px, 0–100) <span id="padVal">8</span></label>
               <input type="range" id="defPadding" min="0" max="100" step="1" value="8" />
             </div>
+            <div class="field">
+              <label>Table Output Format</label>
+              <select id="defTableFormat">
+                <option value="image">Image crop</option>
+                <option value="markdown">Markdown (.md)</option>
+                <option value="both">Both (Image + Markdown)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Label Mask Padding (px, 0–20) <span id="maskPadVal">1</span></label>
+              <input type="range" id="defMaskPadding" min="0" max="20" step="1" value="1" />
+            </div>
           </div>
           <div class="grid-2">
             <div class="toggle-row"><span>Include caption in crop</span><input type="checkbox" id="defIncludeCaption" /></div>
             <div class="toggle-row"><span>Emit .meta.json sidecar</span><input type="checkbox" id="defIncludeMeta" /></div>
+            <div class="toggle-row"><span>Emit .coords.json sidecar (--coords)</span><input type="checkbox" id="defEmitCoords" /></div>
             <div class="toggle-row"><span>Emit manifest.json</span><input type="checkbox" id="defEmitManifest" /></div>
             <div class="toggle-row"><span>Exact pixel tight bounds (--tight-bounds)</span><input type="checkbox" id="defTightBounds" /></div>
             <div class="toggle-row"><span>Extract silhouette contour (--contour)</span><input type="checkbox" id="defExtractContour" /></div>
+            <div class="toggle-row"><span>Split multi-panel figures (--split-panels)</span><input type="checkbox" id="defSplitPanels" /></div>
+            <div class="toggle-row"><span>Export raw vector/chemical SVG (--preserve-vectors)</span><input type="checkbox" id="defPreserveVectors" /></div>
+            <div class="toggle-row"><span>Pixel-tight ink snapping on label masks (--tight-label-masks)</span><input type="checkbox" id="defTightLabelMasks" /></div>
           </div>
         </div>
       </section>
@@ -420,11 +436,17 @@ internal static class ControlPanelPageBuilder
     $("defQuality").value = d.quality;
     $("defDpi").value = d.dpi; $("dpiVal").textContent = d.dpi;
     $("defPadding").value = d.paddingPx; $("padVal").textContent = d.paddingPx;
+    $("defTableFormat").value = d.tableFormat || "image";
+    $("defMaskPadding").value = d.maskPaddingPx ?? 1; $("maskPadVal").textContent = d.maskPaddingPx ?? 1;
     $("defIncludeCaption").checked = d.includeCaption;
     $("defIncludeMeta").checked = d.includeMetadata;
+    $("defEmitCoords").checked = !!d.emitCoords;
     $("defEmitManifest").checked = d.emitManifest;
     $("defTightBounds").checked = d.tightBounds;
     $("defExtractContour").checked = d.extractContour;
+    $("defSplitPanels").checked = !!d.splitPanels;
+    $("defPreserveVectors").checked = !!d.preserveVectors;
+    $("defTightLabelMasks").checked = !!d.tightLabelMasks;
     $("defMaskStyle").value = d.maskStyle;
     $("defMaskColor").value = d.maskColorHex;
     $("defMaskMode").value = d.maskMode;
@@ -500,10 +522,11 @@ internal static class ControlPanelPageBuilder
     };
   });
 
-  ["defFormat","defQuality","defDpi","defPadding","defIncludeCaption","defIncludeMeta","defEmitManifest","defTightBounds","defExtractContour","defMaskStyle","defMaskColor","defMaskMode","defPreferPolygon","defProvider","defAutoInstall","defOffline","defTextFormat","defExcludeHf","defDeHyphenate","defNormLig"].forEach(id => {
+  ["defFormat","defQuality","defDpi","defPadding","defTableFormat","defMaskPadding","defIncludeCaption","defIncludeMeta","defEmitCoords","defEmitManifest","defTightBounds","defExtractContour","defSplitPanels","defPreserveVectors","defTightLabelMasks","defMaskStyle","defMaskColor","defMaskMode","defPreferPolygon","defProvider","defAutoInstall","defOffline","defTextFormat","defExcludeHf","defDeHyphenate","defNormLig"].forEach(id => {
     $(id).addEventListener("input", () => {
       $("dpiVal").textContent = $("defDpi").value;
       $("padVal").textContent = $("defPadding").value;
+      $("maskPadVal").textContent = $("defMaskPadding").value;
       drawMaskPreview();
       setDirty(true);
     });
@@ -535,7 +558,13 @@ internal static class ControlPanelPageBuilder
         textFormat: $("defTextFormat").value,
         excludeHeadersFooters: $("defExcludeHf").checked,
         deHyphenate: $("defDeHyphenate").checked,
-        normalizeLigatures: $("defNormLig").checked
+        normalizeLigatures: $("defNormLig").checked,
+        tightLabelMasks: $("defTightLabelMasks").checked,
+        maskPaddingPx: Number($("defMaskPadding").value),
+        emitCoords: $("defEmitCoords").checked,
+        tableFormat: $("defTableFormat").value,
+        splitPanels: $("defSplitPanels").checked,
+        preserveVectors: $("defPreserveVectors").checked
       });
       toast("Defaults saved.");
       await loadState();

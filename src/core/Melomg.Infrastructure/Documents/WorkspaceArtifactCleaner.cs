@@ -54,6 +54,11 @@ internal static class WorkspaceArtifactCleaner
                         string name = Path.GetFileName(f);
                         if (name.StartsWith("fig_", StringComparison.OrdinalIgnoreCase) ||
                             name.StartsWith("Fig_", StringComparison.Ordinal) ||
+                            name.StartsWith("tbl_", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("eq_", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("box_", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("algo_", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("reg_", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(name, "manifest.json", StringComparison.OrdinalIgnoreCase))
                         {
                             TryDeleteFileSilent(f);

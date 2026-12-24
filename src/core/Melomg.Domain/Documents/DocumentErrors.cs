@@ -22,7 +22,7 @@ public static class FigureErrors
     public static Error NotFound(string id) => new("Figure.NotFound", $"Figure '{id}' was not found.", ErrorType.NotFound);
 
     public static Error InvalidCategory(string rawCategory) =>
-        new("Figure.InvalidCategory", $"Figure category '{rawCategory}' must be one of: figure, diagram, chart.", ErrorType.Validation);
+        new("Figure.InvalidCategory", $"Figure category '{rawCategory}' must be one of: figure, diagram, chart, table, formula, box, algorithm, region.", ErrorType.Validation);
 
     public static Error InvalidBoundingBox(string reason) => new("Figure.InvalidBoundingBox", $"Invalid bounding box: {reason}", ErrorType.Validation);
 
@@ -37,6 +37,9 @@ public static class FigureErrors
     public static Error InvalidFormat(string format) => new("Figure.InvalidFormat", $"Output image format '{format}' is unsupported. Use 'png' or 'jpg'.", ErrorType.Validation);
     public static Error InvalidDpi(int dpi) => new("Figure.InvalidDpi", $"DPI {dpi} must be within [72..600].", ErrorType.Validation);
     public static Error InvalidPadding(int paddingPx) => new("Figure.InvalidPadding", $"Padding {paddingPx} px must be within [0..100].", ErrorType.Validation);
+    public static Error InvalidMaskPadding(int maskPaddingPx) => new("Figure.InvalidMaskPadding", $"Mask padding {maskPaddingPx} px must be within [0..20].", ErrorType.Validation);
+    public static Error InvalidTableFormat(string raw) => new("Figure.InvalidTableFormat", $"Table format '{raw}' must be one of: image, markdown, both.", ErrorType.Validation);
+    public static Error InvalidBundleOption(string reason) => new("Bundle.InvalidOption", reason, ErrorType.Validation);
     public static Error InvalidQuality(string raw) => new("Figure.InvalidQuality", $"Image quality '{raw}' must be an integer in [1..100] or one of: low, medium, high, max.", ErrorType.Validation);
     public static Error InvalidAddress(string addr, string reason) => new("Figure.InvalidAddress", $"Invalid address '{addr}': {reason}", ErrorType.Validation);
     public static Error NoFiguresMatch(string target) => new("Document.EmptyFigures", $"No figures matched extraction target '{target}'.", ErrorType.Conflict);

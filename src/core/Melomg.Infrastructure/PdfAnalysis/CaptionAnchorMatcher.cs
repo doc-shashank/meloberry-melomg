@@ -46,7 +46,7 @@ internal static class CaptionAnchorMatcher
                 {
                     if (ReferenceEquals(cand, prevLine) || lines.Contains(cand))
                         continue;
-                    if (IsCaptionText(cand.Text) || FigureNumberNormalizer.IsNonFigureArtifactCaption(cand.Text))
+                    if (IsCaptionText(cand.Text))
                         continue;
                     if (cand.FontSize > lead.FontSize + 0.8)
                         continue;
@@ -300,10 +300,15 @@ internal static class CaptionAnchorMatcher
         {
             double dyBelow = cap.Y - box.Bottom;
             double dyAbove = box.Y - cap.Bottom;
+            bool insideTopHeaderBand = horizOverlap > 0 &&
+                cap.Y >= box.Y - 6 &&
+                cap.Bottom <= box.Y + Math.Min(48.0, box.Height * 0.45);
             if (dyBelow >= -36 && dyBelow <= 95 && cap.Y >= box.Y + box.Height * 0.45)
                 dist = Math.Abs(dyBelow) + (horizOverlap > 0 ? 0.0 : 14.0);
             else if (dyAbove >= -28 && dyAbove <= 65 && cap.Bottom <= box.Y + box.Height * 0.55)
                 dist = Math.Abs(dyAbove) + 12.0 + (horizOverlap > 0 ? 0.0 : 14.0);
+            else if (insideTopHeaderBand)
+                dist = Math.Max(0.0, cap.Y - box.Y) + 4.0;
         }
 
         // Side-column caption fallback (adjacent column with >=50% vertical overlap and <=55pt horizontal gap)
@@ -332,45 +337,6 @@ internal static class CaptionAnchorMatcher
 
         score = dist;
         return true;
-    }
-
-    internal static string? FindNearestNonFigureCaption(
-        BoundingBox box,
-        IReadOnlyList<ParsedTextSpan> textSpans)
-    {
-        string? best = null;
-        double bestDist = double.MaxValue;
-
-        foreach (var span in textSpans)
-        {
-            if (!FigureNumberNormalizer.IsNonFigureArtifactCaption(span.Text))
-                continue;
-
-            double spanRight = span.X + Math.Max(span.Width, 60);
-            bool horizAligned = spanRight >= box.X - 55 && span.X <= box.Right + 55;
-            if (!horizAligned)
-                continue;
-
-            bool insideTopBand = span.Y >= box.Y - 6 && span.Bottom <= box.Y + Math.Min(48.0, box.Height * 0.45);
-            double dyAbove = box.Y - span.Bottom;
-            double dyBelow = span.Y - box.Bottom;
-
-            double dist = double.MaxValue;
-            if (insideTopBand)
-                dist = Math.Max(0, span.Y - box.Y);
-            else if (dyAbove >= -24 && dyAbove <= 55 && span.Bottom <= box.Y + box.Height * 0.45)
-                dist = Math.Abs(dyAbove);
-            else if (dyBelow >= -24 && dyBelow <= 55 && span.Y >= box.Y + box.Height * 0.55)
-                dist = Math.Abs(dyBelow) + 6;
-
-            if (dist < bestDist)
-            {
-                bestDist = dist;
-                best = span.Text.Trim();
-            }
-        }
-
-        return best;
     }
 
     internal static BoundingBox CarveCaptionOutOfFigureBox(
@@ -410,6 +376,15 @@ internal static class CaptionAnchorMatcher
             return fallback;
 
         var lower = caption.TrimStart().ToLowerInvariant();
+        if (lower.StartsWith("table", StringComparison.Ordinal) || lower.StartsWith("tab.", StringComparison.Ordinal) || lower.StartsWith("tbl", StringComparison.Ordinal))
+            return FigureCategory.Table;
+        if (lower.StartsWith("eq", StringComparison.Ordinal) || lower.StartsWith("formula", StringComparison.Ordinal))
+            return FigureCategory.Formula;
+        if (lower.StartsWith("box", StringComparison.Ordinal) || lower.StartsWith("text box", StringComparison.Ordinal) ||
+            lower.StartsWith("sidebar", StringComparison.Ordinal) || lower.StartsWith("callout", StringComparison.Ordinal))
+            return FigureCategory.Box;
+        if (lower.StartsWith("algorithm", StringComparison.Ordinal) || lower.StartsWith("algo", StringComparison.Ordinal) || lower.StartsWith("listing", StringComparison.Ordinal))
+            return FigureCategory.Algorithm;
         if (lower.StartsWith("chart", StringComparison.Ordinal) || lower.StartsWith("plot", StringComparison.Ordinal) || lower.StartsWith("graph", StringComparison.Ordinal))
             return FigureCategory.Chart;
         if (lower.StartsWith("diagram", StringComparison.Ordinal) || lower.StartsWith("diag", StringComparison.Ordinal) || lower.StartsWith("scheme", StringComparison.Ordinal))

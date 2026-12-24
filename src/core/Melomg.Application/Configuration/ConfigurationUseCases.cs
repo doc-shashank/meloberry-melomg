@@ -27,7 +27,13 @@ public sealed record MelomgDefaultsDto(
     string TextFormat,
     bool ExcludeHeadersFooters,
     bool DeHyphenate,
-    bool NormalizeLigatures)
+    bool NormalizeLigatures,
+    bool TightLabelMasks = false,
+    int MaskPaddingPx = ExtractionOptions.DefaultMaskPaddingPx,
+    bool EmitCoords = false,
+    string TableFormat = "image",
+    bool SplitPanels = false,
+    bool PreserveVectors = false)
 {
     public static MelomgDefaultsDto FromDomain(MelomgDefaultsProfile p) => new(
         p.Format,
@@ -49,7 +55,13 @@ public sealed record MelomgDefaultsDto(
         p.TextFormat,
         p.ExcludeHeadersFooters,
         p.DeHyphenate,
-        p.NormalizeLigatures);
+        p.NormalizeLigatures,
+        p.TightLabelMasks,
+        p.MaskPaddingPx,
+        p.EmitCoords,
+        ExtractionOptions.FormatTableFormat(p.TableFormat),
+        p.SplitPanels,
+        p.PreserveVectors);
 }
 
 public sealed record GetDefaultsQuery();
@@ -83,7 +95,13 @@ public sealed record UpdateDefaultsCommand(
     string? TextFormat = null,
     bool? ExcludeHeadersFooters = null,
     bool? DeHyphenate = null,
-    bool? NormalizeLigatures = null);
+    bool? NormalizeLigatures = null,
+    bool? TightLabelMasks = null,
+    int? MaskPaddingPx = null,
+    bool? EmitCoords = null,
+    string? TableFormat = null,
+    bool? SplitPanels = null,
+    bool? PreserveVectors = null);
 
 public sealed class UpdateDefaultsHandler(IDefaultSettingsRepository repository)
 {
@@ -110,7 +128,13 @@ public sealed class UpdateDefaultsHandler(IDefaultSettingsRepository repository)
             command.TextFormat,
             command.ExcludeHeadersFooters,
             command.DeHyphenate,
-            command.NormalizeLigatures);
+            command.NormalizeLigatures,
+            command.TightLabelMasks,
+            command.MaskPaddingPx,
+            command.EmitCoords,
+            command.TableFormat,
+            command.SplitPanels,
+            command.PreserveVectors);
         if (!patchRes.IsSuccess) return patchRes.Error!;
 
         await repository.SaveDefaultsAsync(profile, cancellationToken);

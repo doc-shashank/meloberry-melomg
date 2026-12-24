@@ -200,12 +200,12 @@ public static partial class FigureQueryParser
     private static partial Regex PageSelectorRegex();
 
     [GeneratedRegex(
-        @"^(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Plates?|Pl\.?|Images?|Imgs?\.?|Illustrations?|Illus\.?|Schemes?|Maps?|Pictures?|Pics?\.?|Exhibits?)(?:\s*#|\s*No\.?)?$",
+        @"^(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Plates?|Pl\.?|Images?|Imgs?\.?|Illustrations?|Illus\.?|Schemes?|Maps?|Pictures?|Pics?\.?|Exhibits?|Tables?|Tabs?\.?|Tbls?\.?|Text\s+Box(?:es)?|Box(?:es)?|Sidebars?|Callouts?|Equations?|Eqns?\.?|Eqs?\.?|Formulas?|Algorithms?|Algo\.?|Listings?)(?:\s*#|\s*No\.?)?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex StandaloneNaturalPrefixRegex();
 
     [GeneratedRegex(
-        @"^(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Plates?|Pl\.?|Images?|Imgs?\.?|Illustrations?|Illus\.?|Schemes?|Maps?|Pictures?|Pics?\.?|Exhibits?)(?:\s+|\s*#\s*|\s*No\.?\s*)",
+        @"^(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Plates?|Pl\.?|Images?|Imgs?\.?|Illustrations?|Illus\.?|Schemes?|Maps?|Pictures?|Pics?\.?|Exhibits?|Tables?|Tabs?\.?|Tbls?\.?|Text\s+Box(?:es)?|Box(?:es)?|Sidebars?|Callouts?|Equations?|Eqns?\.?|Eqs?\.?|Formulas?|Algorithms?|Algo\.?|Listings?)(?:\s+|\s*#\s*|\s*No\.?\s*)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex NaturalPrefixRegex();
 }

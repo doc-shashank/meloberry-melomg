@@ -65,6 +65,9 @@ public static class DependencyInjection
         services.AddSingleton<IPdfIngestionEngine>(sp => sp.GetRequiredService<HybridOnnxPdfIngestionEngine>());
         services.AddSingleton<IFigureLabelDetector>(sp => sp.GetRequiredService<HybridOnnxPdfIngestionEngine>());
         services.AddSingleton<IPdfTextExtractor, PdfTextStructureExtractor>();
+        services.AddSingleton<IPdfTableExtractor, PdfTableStructureExtractor>();
+        services.AddSingleton<IPdfVectorExporter, PdfVectorSvgExporter>();
+        services.AddSingleton<ISubPanelDetector, SubPanelDetector>();
         return services;
     }
 

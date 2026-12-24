@@ -38,10 +38,10 @@ public sealed class BatchStepExecutor(
             ["op", "addr", "view", "page", "category", "minConf"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteGetAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["extract"] = new(
-            ["op", "addr", "selectors", "out", "format", "dpi", "padding", "quality", "includeCaption", "maskAll", "maskMatch", "maskStyle", "maskColor", "noMasks", "detectLabels", "tightBounds", "contour", "meta", "keepOverlay", "retainDb", "offline", "manifest", "quiet", "verbose"],
+            ["op", "addr", "selectors", "out", "format", "dpi", "padding", "quality", "includeCaption", "maskAll", "maskMatch", "maskStyle", "maskColor", "maskPadding", "tightLabelMasks", "noMasks", "detectLabels", "coords", "tableFormat", "splitPanels", "preserveVectors", "tightBounds", "contour", "meta", "keepOverlay", "retainDb", "offline", "manifest", "quiet", "verbose"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteExtractAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["text"] = new(
-            ["op", "addr", "pages", "format", "includeCaptions", "includeHeaders", "noDehyphenate", "refresh", "out"],
+            ["op", "addr", "pages", "heading", "level", "noTables", "format", "includeCaptions", "includeHeaders", "noDehyphenate", "refresh", "out"],
             (exec, elem, stepPath, stepIds, prevId, ctx) => exec.ExecuteTextAsync(elem, stepPath, stepIds, prevId, ctx)),
         ["patch"] = new(
             ["op", "addr", "set"],
@@ -212,6 +212,18 @@ public sealed class BatchStepExecutor(
         if (!noMasksRes.IsSuccess) return noMasksRes.Error!;
         var detectLabelsRes = BatchJsonReader.ReadOptionalBool(elem, "detectLabels", stepPath);
         if (!detectLabelsRes.IsSuccess) return detectLabelsRes.Error!;
+        var coordsRes = BatchJsonReader.ReadOptionalBool(elem, "coords", stepPath);
+        if (!coordsRes.IsSuccess) return coordsRes.Error!;
+        var tableFmtRes = BatchJsonReader.ReadOptionalString(elem, "tableFormat", stepPath);
+        if (!tableFmtRes.IsSuccess) return tableFmtRes.Error!;
+        var maskPadRes = BatchJsonReader.ReadOptionalInt(elem, "maskPadding", stepPath);
+        if (!maskPadRes.IsSuccess) return maskPadRes.Error!;
+        var tightLblRes = BatchJsonReader.ReadOptionalBool(elem, "tightLabelMasks", stepPath);
+        if (!tightLblRes.IsSuccess) return tightLblRes.Error!;
+        var splitPanelsRes = BatchJsonReader.ReadOptionalBool(elem, "splitPanels", stepPath);
+        if (!splitPanelsRes.IsSuccess) return splitPanelsRes.Error!;
+        var preserveVecRes = BatchJsonReader.ReadOptionalBool(elem, "preserveVectors", stepPath);
+        if (!preserveVecRes.IsSuccess) return preserveVecRes.Error!;
         var tightBoundsRes = BatchJsonReader.ReadOptionalBool(elem, "tightBounds", stepPath);
         if (!tightBoundsRes.IsSuccess) return tightBoundsRes.Error!;
         var contourRes = BatchJsonReader.ReadOptionalBool(elem, "contour", stepPath);
@@ -238,7 +250,10 @@ public sealed class BatchStepExecutor(
             maskStyleRes.Value, maskColorRes.Value, qualityRes.Value,
             metaRes.Value, keepOverlayRes.Value,
             retainDbRes.Value, offlineRes.Value, context.GlobalOptions.ModelPath,
-            EmitManifest: manifestRes.Value, Quiet: quietRes.Value, Verbose: verboseRes.Value, DetectLabelsOnly: detectLabelsRes.Value, TightBounds: tightBoundsRes.Value, ExtractContour: contourRes.Value), context.CancellationToken);
+            EmitManifest: manifestRes.Value, Quiet: quietRes.Value, Verbose: verboseRes.Value,
+            DetectLabelsOnly: detectLabelsRes.Value, TightBounds: tightBoundsRes.Value, ExtractContour: contourRes.Value,
+            TableFormat: tableFmtRes.Value, EmitCoords: coordsRes.Value, TightLabelMasks: tightLblRes.Value,
+            MaskPaddingPx: maskPadRes.Value, SplitPanels: splitPanelsRes.Value, PreserveVectors: preserveVecRes.Value), context.CancellationToken);
 
         return res.IsSuccess ? Result<string?>.Success(res.Value.DocumentId) : res.Error!;
     }
@@ -250,6 +265,12 @@ public sealed class BatchStepExecutor(
         if (!addrRes.IsSuccess) return addrRes.Error!;
         var pagesRes = BatchJsonReader.ReadOptionalString(elem, "pages", stepPath);
         if (!pagesRes.IsSuccess) return pagesRes.Error!;
+        var headingRes = BatchJsonReader.ReadOptionalString(elem, "heading", stepPath);
+        if (!headingRes.IsSuccess) return headingRes.Error!;
+        var levelRes = BatchJsonReader.ReadOptionalInt(elem, "level", stepPath);
+        if (!levelRes.IsSuccess) return levelRes.Error!;
+        var noTablesRes = BatchJsonReader.ReadOptionalBool(elem, "noTables", stepPath);
+        if (!noTablesRes.IsSuccess) return noTablesRes.Error!;
         var formatRes = BatchJsonReader.ReadOptionalString(elem, "format", stepPath);
         if (!formatRes.IsSuccess) return formatRes.Error!;
         var incCapRes = BatchJsonReader.ReadOptionalBool(elem, "includeCaptions", stepPath);
@@ -266,7 +287,8 @@ public sealed class BatchStepExecutor(
         var res = await textHandler.HandleAsync(new ExtractTextCommand(
             addrRes.Value!, pagesRes.Value, formatRes.Value ?? "json", incCapRes.Value,
             !incHdrRes.Value, !noDehypRes.Value, NormalizeLigatures: true, refreshRes.Value,
-            outRes.Value ?? context.GlobalOptions.OutputDirectory), context.CancellationToken);
+            outRes.Value ?? context.GlobalOptions.OutputDirectory,
+            headingRes.Value, levelRes.Value, !noTablesRes.Value), context.CancellationToken);
         return res.IsSuccess ? Result<string?>.Success(res.Value.DocumentId ?? res.Value.SourcePdfPath) : res.Error!;
     }
 

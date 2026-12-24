@@ -212,10 +212,11 @@ internal static class PageFigureDetector
             {
                 if (neuralLayout is null)
                 {
+                    bool isStructuredCategory = det.Category is FigureCategory.Table or FigureCategory.Box or FigureCategory.Formula or FigureCategory.Algorithm;
                     double textCoverage = ComputeTextCoverageRatio(onnxBox, mergedTextSpans);
-                    if (IsProseCalloutBox(onnxBox, mergedTextSpans) ||
-                        textCoverage > 0.35 ||
-                        (!HasNearbyFigureCaption(onnxBox) && !(onnxBox.Width >= 95 && onnxBox.Height >= 70 && textCoverage <= 0.15)))
+                    if (!isStructuredCategory &&
+                        (textCoverage > 0.45 ||
+                         (!HasNearbyFigureCaption(onnxBox) && !(onnxBox.Width >= 95 && onnxBox.Height >= 70 && textCoverage <= 0.25))))
                     {
                         continue;
                     }
@@ -245,9 +246,11 @@ internal static class PageFigureDetector
             else
             {
                 bool isUnmatchedVectorOrVisual = r.Source != DetectionSource.PageLayout;
+                bool isStructuredCategory = r.Category is FigureCategory.Table or FigureCategory.Box or FigureCategory.Formula or FigureCategory.Algorithm;
                 if (!isUnmatchedVectorOrVisual ||
+                    isStructuredCategory ||
                     HasNearbyFigureCaption(r.Box) ||
-                    (r.Confidence >= 0.85 && !IsProseCalloutBox(r.Box, mergedTextSpans) && ComputeTextCoverageRatio(r.Box, mergedTextSpans) <= 0.35))
+                    (r.Confidence >= 0.80 && ComputeTextCoverageRatio(r.Box, mergedTextSpans) <= 0.45))
                 {
                     fused.Add(r);
                 }
@@ -305,10 +308,6 @@ internal static class PageFigureDetector
             var captionMatch = anchor?.Text;
             var captionBox = anchor?.Box;
 
-            // Structural exclusion: discard candidates whose nearest aligned caption belongs to a Table, Box, Equation, or Algorithm
-            if (captionMatch is null && CaptionAnchorMatcher.FindNearestNonFigureCaption(trimmedBox, mergedTextSpans) is not null)
-                continue;
-
             var parsedCap = anchor?.Parsed;
             if (neuralCaptionBoxes.Count > 0)
             {
@@ -333,8 +332,7 @@ internal static class PageFigureDetector
                         if (overlappingSpans.Count > 0)
                         {
                             string joinedCaption = string.Join(' ', overlappingSpans).Trim();
-                            if (!FigureNumberNormalizer.IsNonFigureArtifactCaption(joinedCaption) &&
-                                FigureNumberNormalizer.TryParseFigureCaption(joinedCaption, out var neuralParsed) &&
+                            if (FigureNumberNormalizer.TryParseFigureCaption(joinedCaption, out var neuralParsed) &&
                                 (captionMatch is null || joinedCaption.Length > captionMatch.Length))
                             {
                                 captionBox = captionBox is null
@@ -842,26 +840,37 @@ internal static class PageFigureDetector
 
             double w = maxX - minX;
             double h = maxY - minY;
-            // Filter out single thin horizontal section lines, callout boxes, and sparse noise
-            if (w < 48 || h < 34 || count < 3)
+            // Preserve compact chemical structures/vector schemes (>= 4 segments) as well as standard vector diagrams/tables/boxes
+            bool isCompactVectorScheme = w >= 32 && h >= 22 && lineCount >= 4 && count >= 2;
+            if (!isCompactVectorScheme && (w < 48 || h < 34 || count < 3))
                 continue;
             if (w > pageW * 0.90 && h > pageH * 0.85)
                 continue;
 
             var box = new BoundingBox(Math.Round(minX, 2), Math.Round(minY, 2), Math.Round(w, 2), Math.Round(h, 2));
 
-            // Structurally drop gridded tables, borderless booktabs rule-tables, and bordered prose callout boxes
-            if (rectCount >= count * 0.65 && count >= 4)
-                continue;
-            if (thinRuleCount >= count * 0.70 && IsTabularTextGridInside(box, textSpans))
-                continue;
-            if (rectCount >= 1 && count <= 8 && IsProseCalloutBox(box, textSpans))
-                continue;
-
+            // Classify gridded tables, booktabs rule-tables, and bordered callout boxes instead of dropping them
+            FigureCategory cat;
             double confidence = Math.Clamp(0.68 + Math.Min(count, 16) * 0.018, 0.68, 0.96);
-            FigureCategory? cat = lineCount >= count * 2
-                ? FigureCategory.Chart
-                : FigureCategory.Diagram;
+            if ((rectCount >= count * 0.65 && count >= 4 && IsTabularTextGridInside(box, textSpans)) ||
+                (thinRuleCount >= count * 0.65 && IsTabularTextGridInside(box, textSpans)))
+            {
+                cat = FigureCategory.Table;
+                confidence = Math.Max(confidence, 0.84);
+            }
+            else if (rectCount >= 1 && count <= 8 && IsProseCalloutBox(box, textSpans))
+            {
+                cat = FigureCategory.Box;
+                confidence = Math.Max(confidence, 0.80);
+            }
+            else if (rectCount >= count * 0.65 && count >= 4)
+            {
+                cat = FigureCategory.Table;
+            }
+            else
+            {
+                cat = lineCount >= count * 2 ? FigureCategory.Chart : FigureCategory.Diagram;
+            }
 
             clusters.Add(new VectorCluster(box, count, confidence, cat));
         }
@@ -1059,8 +1068,17 @@ internal static class PageFigureDetector
                         s.Y + s.EffectiveHeight * 0.5 >= box.Y && s.Y + s.EffectiveHeight * 0.5 <= box.Bottom)
             .ToList();
 
-        if (inside.Any(s => FigureNumberNormalizer.IsNonFigureArtifactCaption(s.Text)))
+        if (inside.Any(s =>
+            {
+                string t = s.Text.TrimStart();
+                return t.StartsWith("Box ", StringComparison.OrdinalIgnoreCase) ||
+                       t.StartsWith("Text Box", StringComparison.OrdinalIgnoreCase) ||
+                       t.StartsWith("Sidebar", StringComparison.OrdinalIgnoreCase) ||
+                       t.StartsWith("Callout", StringComparison.OrdinalIgnoreCase);
+            }))
+        {
             return true;
+        }
 
         int proseLines = inside.Count(s =>
         {

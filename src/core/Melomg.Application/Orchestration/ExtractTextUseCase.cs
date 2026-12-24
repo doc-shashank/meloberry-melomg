@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Melomg.Application.Documents;
 using Melomg.Application.Kernel;
 using Melomg.Application.PdfAnalysis;
@@ -26,6 +27,7 @@ public sealed record DocumentTextBlockDto(
             TextBlockKind.ListItem => "listItem",
             TextBlockKind.Caption => "caption",
             TextBlockKind.HeaderFooter => "headerFooter",
+            TextBlockKind.Table => "table",
             _ => "paragraph"
         },
         b.HeadingLevel,
@@ -45,7 +47,10 @@ public sealed record ExtractTextCommand(
     bool DeHyphenate = true,
     bool NormalizeLigatures = true,
     bool RefreshCache = false,
-    string? OutputPath = null);
+    string? OutputPath = null,
+    string? HeadingQuery = null,
+    int? HeadingLevel = null,
+    bool IncludeTables = true);
 
 public sealed record ExtractTextResponse(
     string? DocumentId,
@@ -80,7 +85,10 @@ public sealed class ExtractTextHandler(
             command.IncludeCaptions,
             command.ExcludeHeadersFooters,
             command.DeHyphenate,
-            command.NormalizeLigatures);
+            command.NormalizeLigatures,
+            command.HeadingQuery,
+            command.HeadingLevel,
+            command.IncludeTables);
         if (!optsRes.IsSuccess) return optsRes.Error!;
         var options = optsRes.Value;
 
@@ -172,7 +180,15 @@ public sealed class ExtractTextHandler(
                 continue;
             if (options.ExcludeHeadersFooters && b.Kind == TextBlockKind.HeaderFooter)
                 continue;
+            if (!options.IncludeTables && b.Kind == TextBlockKind.Table)
+                continue;
             filtered.Add(b with { Index = reindex++ });
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.HeadingQuery) || options.HeadingLevel.HasValue)
+        {
+            var headingFiltered = DocumentSectionPartitioner.FilterByHeading(filtered, options.HeadingQuery, options.HeadingLevel);
+            filtered = headingFiltered.Select((b, i) => b with { Index = i + 1 }).ToList();
         }
 
         var finalDoc = new ExtractedTextDocument(documentId, pdfPath, pageCount, filtered, fromCache);
@@ -188,7 +204,14 @@ public sealed class ExtractTextHandler(
                 workspaceFileSystem.EnsureDirectoryExists(parentDir);
 
             if (options.Format == "markdown")
+            {
                 await workspaceFileSystem.WriteTextFileAsync(outFilePath, markdown, cancellationToken);
+            }
+            else if (options.Format == "json")
+            {
+                string jsonOut = JsonSerializer.Serialize<IReadOnlyList<DocumentTextBlockDto>>(blockDtos, OrchestrationJsonContext.Default.IReadOnlyListDocumentTextBlockDto);
+                await workspaceFileSystem.WriteTextFileAsync(outFilePath, jsonOut, cancellationToken);
+            }
         }
 
         int headingCount = filtered.Count(b => b.Kind == TextBlockKind.Heading);

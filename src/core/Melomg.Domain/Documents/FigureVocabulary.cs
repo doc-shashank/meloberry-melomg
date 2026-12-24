@@ -136,8 +136,6 @@ public static partial class FigureNumberNormalizer
             return false;
 
         string trimmed = text.TrimStart();
-        if (IsNonFigureArtifactCaption(trimmed))
-            return false;
 
         var m = VisualCaptionRegex().Match(trimmed);
         if (!m.Success)
@@ -183,14 +181,6 @@ public static partial class FigureNumberNormalizer
         string shortLabel = $"{rawPrefix} {cleanNum}".Trim();
         parsed = new ParsedFigureCaption(rawPrefix, cleanNum, norm, shortLabel);
         return true;
-    }
-
-    public static bool IsNonFigureArtifactCaption(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        return NonFigureArtifactRegex().IsMatch(text.TrimStart());
     }
 
     public static (string? Prefix, string StrippedNumber) ExtractLeadingPrefix(string? rawInput)
@@ -258,17 +248,12 @@ public static partial class FigureNumberNormalizer
         !string.IsNullOrWhiteSpace(token) && RomanNumeralRegex().IsMatch(token.Trim());
 
     [GeneratedRegex(
-        @"^(?<prefix>(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Illustrations?|Illus\.?|Plates?|Pl\.?|Schemes?|Maps?|Images?|Imgs?\.?|Pictures?|Pics?\.?|Exhibits?))\s+(?<num>(?:[SA]-?\d+(?:\.\d+)*(?:\([a-zA-Z0-9]+\)|[a-zA-Z])?|\d+(?:[.\-]\d+)*(?:\([a-zA-Z0-9]+\)|[a-zA-Z])?|(?-i:[IVX]{1,6})))(?<delim>\s*[:.\-–—|])?(?<rest>.*)$",
+        @"^(?<prefix>(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Illustrations?|Illus\.?|Plates?|Pl\.?|Schemes?|Maps?|Images?|Imgs?\.?|Pictures?|Pics?\.?|Exhibits?|Tables?|Tabs?\.?|Tbls?\.?|Text\s+Box(?:es)?|Box(?:es)?|Sidebars?|Callouts?|Equations?|Eqns?\.?|Eqs?\.?|Formulas?|Algorithms?|Algo\.?|Listings?))\s+(?<num>(?:[SA]-?\d+(?:\.\d+)*(?:\([a-zA-Z0-9]+\)|[a-zA-Z])?|\d+(?:[.\-]\d+)*(?:\([a-zA-Z0-9]+\)|[a-zA-Z])?|(?-i:[IVX]{1,6})))(?<delim>\s*[:.\-–—|])?(?<rest>.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.Singleline)]
     private static partial Regex VisualCaptionRegex();
 
     [GeneratedRegex(
-        @"^(?:Tables?|Tabs?\.?|Tbls?\.?|Box(?:es)?|Text\s+Box(?:es)?|Sidebars?|Callouts?|Eqs?\.?|Eqns?\.?|Equations?|Formulas?|Algorithms?|Algo\.?|Listings?)\s*(?:\(?[0-9IVXA-Za-z.\-]+\)?|:)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
-    private static partial Regex NonFigureArtifactRegex();
-
-    [GeneratedRegex(
-        @"^(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Illustrations?|Illus\.?|Plates?|Pl\.?|Schemes?|Maps?|Images?|Imgs?\.?|Pictures?|Pics?\.?|Exhibits?)\b\.?\s*",
+        @"^(?:Figures?|Figs?\.?|Diagrams?|Diags?\.?|Charts?|Graphs?|Plots?|Illustrations?|Illus\.?|Plates?|Pl\.?|Schemes?|Maps?|Images?|Imgs?\.?|Pictures?|Pics?\.?|Exhibits?|Tables?|Tabs?\.?|Tbls?\.?|Text\s+Box(?:es)?|Box(?:es)?|Sidebars?|Callouts?|Equations?|Eqns?\.?|Eqs?\.?|Formulas?|Algorithms?|Algo\.?|Listings?)\b\.?\s*",
         RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex LeadingVisualPrefixRegex();
 

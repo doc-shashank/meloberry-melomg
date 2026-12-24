@@ -31,7 +31,13 @@ public sealed class MelomgDefaultsProfile
         string textFormat,
         bool excludeHeadersFooters,
         bool deHyphenate,
-        bool normalizeLigatures)
+        bool normalizeLigatures,
+        bool tightLabelMasks,
+        int maskPaddingPx,
+        bool emitCoords,
+        TableOutputFormat tableFormat,
+        bool splitPanels,
+        bool preserveVectors)
     {
         Format = format;
         Dpi = dpi;
@@ -53,6 +59,12 @@ public sealed class MelomgDefaultsProfile
         ExcludeHeadersFooters = excludeHeadersFooters;
         DeHyphenate = deHyphenate;
         NormalizeLigatures = normalizeLigatures;
+        TightLabelMasks = tightLabelMasks;
+        MaskPaddingPx = maskPaddingPx;
+        EmitCoords = emitCoords;
+        TableFormat = tableFormat;
+        SplitPanels = splitPanels;
+        PreserveVectors = preserveVectors;
     }
 
     public string Format { get; private set; }
@@ -75,6 +87,12 @@ public sealed class MelomgDefaultsProfile
     public bool ExcludeHeadersFooters { get; private set; }
     public bool DeHyphenate { get; private set; }
     public bool NormalizeLigatures { get; private set; }
+    public bool TightLabelMasks { get; private set; }
+    public int MaskPaddingPx { get; private set; }
+    public bool EmitCoords { get; private set; }
+    public TableOutputFormat TableFormat { get; private set; }
+    public bool SplitPanels { get; private set; }
+    public bool PreserveVectors { get; private set; }
 
     public static MelomgDefaultsProfile CreateDefault() => new(
         format: "png",
@@ -96,14 +114,22 @@ public sealed class MelomgDefaultsProfile
         textFormat: "markdown",
         excludeHeadersFooters: true,
         deHyphenate: true,
-        normalizeLigatures: true);
+        normalizeLigatures: true,
+        tightLabelMasks: false,
+        maskPaddingPx: ExtractionOptions.DefaultMaskPaddingPx,
+        emitCoords: false,
+        tableFormat: TableOutputFormat.Image,
+        splitPanels: false,
+        preserveVectors: false);
 
     public static MelomgDefaultsProfile Rehydrate(
         string? format, int dpi, string? quality, int paddingPx,
         bool includeCaption, bool includeMetadata, bool emitManifest, bool tightBounds, bool extractContour,
         string? maskStyle, string? maskColorHex, string? maskMode, bool preferPolygonMasks,
         string? defaultProvider, bool autoInstallRuntime, bool offlineByDefault,
-        string? textFormat, bool excludeHeadersFooters, bool deHyphenate, bool normalizeLigatures)
+        string? textFormat, bool excludeHeadersFooters, bool deHyphenate, bool normalizeLigatures,
+        bool tightLabelMasks = false, int maskPaddingPx = ExtractionOptions.DefaultMaskPaddingPx,
+        bool emitCoords = false, string? tableFormat = null, bool splitPanels = false, bool preserveVectors = false)
     {
         var profile = CreateDefault();
         _ = profile.ApplyPatch(
@@ -111,7 +137,8 @@ public sealed class MelomgDefaultsProfile
             includeCaption, includeMetadata, emitManifest, tightBounds, extractContour,
             maskStyle, maskColorHex, maskMode, preferPolygonMasks,
             defaultProvider, autoInstallRuntime, offlineByDefault,
-            textFormat, excludeHeadersFooters, deHyphenate, normalizeLigatures);
+            textFormat, excludeHeadersFooters, deHyphenate, normalizeLigatures,
+            tightLabelMasks, maskPaddingPx, emitCoords, tableFormat, splitPanels, preserveVectors);
         return profile;
     }
 
@@ -135,7 +162,13 @@ public sealed class MelomgDefaultsProfile
         string? textFormat = null,
         bool? excludeHeadersFooters = null,
         bool? deHyphenate = null,
-        bool? normalizeLigatures = null)
+        bool? normalizeLigatures = null,
+        bool? tightLabelMasks = null,
+        int? maskPaddingPx = null,
+        bool? emitCoords = null,
+        string? tableFormat = null,
+        bool? splitPanels = null,
+        bool? preserveVectors = null)
     {
         string nextFormat = Format;
         if (!string.IsNullOrWhiteSpace(format))
@@ -200,6 +233,17 @@ public sealed class MelomgDefaultsProfile
                 return new Error("Text.InvalidFormat", $"Text format '{textFormat}' must be 'markdown' or 'json'.", ErrorType.Validation);
         }
 
+        int nextMaskPadding = maskPaddingPx ?? MaskPaddingPx;
+        if (nextMaskPadding is < 0 or > 20)
+            return FigureErrors.InvalidMaskPadding(nextMaskPadding);
+
+        var nextTableFormat = TableFormat;
+        if (!string.IsNullOrWhiteSpace(tableFormat))
+        {
+            if (!ExtractionOptions.TryParseTableFormat(tableFormat, out nextTableFormat))
+                return FigureErrors.InvalidTableFormat(tableFormat);
+        }
+
         Format = nextFormat;
         Dpi = nextDpi;
         Quality = nextQuality;
@@ -220,6 +264,12 @@ public sealed class MelomgDefaultsProfile
         if (excludeHeadersFooters.HasValue) ExcludeHeadersFooters = excludeHeadersFooters.Value;
         if (deHyphenate.HasValue) DeHyphenate = deHyphenate.Value;
         if (normalizeLigatures.HasValue) NormalizeLigatures = normalizeLigatures.Value;
+        if (tightLabelMasks.HasValue) TightLabelMasks = tightLabelMasks.Value;
+        MaskPaddingPx = nextMaskPadding;
+        if (emitCoords.HasValue) EmitCoords = emitCoords.Value;
+        TableFormat = nextTableFormat;
+        if (splitPanels.HasValue) SplitPanels = splitPanels.Value;
+        if (preserveVectors.HasValue) PreserveVectors = preserveVectors.Value;
 
         return Result.Success();
     }

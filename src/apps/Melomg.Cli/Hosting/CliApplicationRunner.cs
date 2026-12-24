@@ -33,6 +33,7 @@ public static class CliServiceRegistration
         services.AddScoped<BatchStepExecutor>();
         RegisterCommand<ExtractCliCommand, ExtractCliCommand.Handler>(services);
         RegisterCommand<TextCliCommand, TextCliCommand.Handler>(services);
+        RegisterCommand<BundleCliCommand, BundleCliCommand.Handler>(services);
         RegisterCommand<RenderCliCommand, RenderCliCommand.Handler>(services);
         RegisterCommand<BatchCliCommand, BatchCliCommand.Handler>(services);
         RegisterCommand<RmCliCommand, RmCliCommand.Handler>(services);

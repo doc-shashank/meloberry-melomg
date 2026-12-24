@@ -62,5 +62,6 @@ public static class DependencyInjection
             .AddScoped<AutoMaskFigureLabelsHandler>()
             .AddScoped<ExtractFiguresHandler>()
             .AddScoped<ExtractTextHandler>()
+            .AddScoped<BundleDocumentHandler>()
             .AddScoped<LintDocumentHandler>();
 }

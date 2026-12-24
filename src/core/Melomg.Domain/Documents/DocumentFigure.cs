@@ -2,7 +2,7 @@ using Melomg.Domain.Kernel;
 
 namespace Melomg.Domain.Documents;
 
-public enum FigureCategory { Figure, Diagram, Chart }
+public enum FigureCategory { Figure, Diagram, Chart, Table, Formula, Box, Algorithm, Region }
 
 public enum DetectionSource { OnnxModel, PageLayout, Hybrid, Manual }
 
@@ -275,6 +275,11 @@ public sealed class DocumentFigure : IIndexedEntity
             "figure" => (true, FigureCategory.Figure),
             "diagram" => (true, FigureCategory.Diagram),
             "chart" => (true, FigureCategory.Chart),
+            "table" => (true, FigureCategory.Table),
+            "formula" or "equation" => (true, FigureCategory.Formula),
+            "box" or "callout" or "sidebar" => (true, FigureCategory.Box),
+            "algorithm" or "listing" => (true, FigureCategory.Algorithm),
+            "region" or "other" => (true, FigureCategory.Region),
             _ => (false, default(FigureCategory))
         };
         return ok;

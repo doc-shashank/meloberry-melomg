@@ -14,7 +14,10 @@ public sealed class PngJpegFigureExtractor(
     IPdfPageRenderer pageRenderer,
     IFigureLabelDetector labelDetector,
     IFigureContourSegmenter? contourSegmenter = null,
-    IBitmapTextBoxDetector? bitmapTextDetector = null) : IFigureImageExtractor, IPageSnapshotExporter
+    IBitmapTextBoxDetector? bitmapTextDetector = null,
+    IPdfTableExtractor? tableExtractor = null,
+    IPdfVectorExporter? vectorExporter = null,
+    ISubPanelDetector? subPanelDetector = null) : IFigureImageExtractor, IPageSnapshotExporter
 {
     public async Task<Result<ExtractedFigureArtifact>> ExtractFigureAsync(
         PdfDocument document,
@@ -62,6 +65,80 @@ public sealed class PngJpegFigureExtractor(
                 return DocumentErrors.InvalidPageNumber(figure.PageNumber, document.PageCount);
 
             var effectiveBox = figure.GetEffectiveCropBox(options.IncludeCaption, page);
+            string baseStem = ResolveUniqueFileStem(figure, usedFileNames);
+
+            bool isTable = figure.Category == FigureCategory.Table;
+            bool emitTableMarkdown = isTable && options.TableFormat is TableOutputFormat.Markdown or TableOutputFormat.Both;
+            bool emitImage = !isTable || options.TableFormat is TableOutputFormat.Image or TableOutputFormat.Both;
+
+            string? markdownPath = null;
+            long markdownBytes = 0;
+            if (emitTableMarkdown && tableExtractor is not null)
+            {
+                var tblRes = await tableExtractor.ExtractTableAsync(
+                    document.StoredPdfPath,
+                    figure.PageNumber,
+                    figure.BoundingBox,
+                    figure.Id,
+                    figure.Caption,
+                    figure.FigureNumber,
+                    cancellationToken);
+                if (!tblRes.IsSuccess)
+                    return tblRes.Error!;
+
+                string tableMd = tblRes.Value.ToMarkdown(includeCaption: true);
+                markdownPath = Path.Combine(outputDirectory, $"{baseStem}.md");
+                await File.WriteAllTextAsync(markdownPath, tableMd, cancellationToken);
+                markdownBytes = new FileInfo(markdownPath).Length;
+            }
+
+            string? vectorSvgPath = null;
+            if (options.PreserveVectors && vectorExporter is not null)
+            {
+                var svgRes = await vectorExporter.TryExportRegionSvgAsync(
+                    document.StoredPdfPath,
+                    figure.PageNumber,
+                    effectiveBox,
+                    cancellationToken);
+                if (svgRes.IsSuccess && !string.IsNullOrWhiteSpace(svgRes.Value))
+                {
+                    vectorSvgPath = Path.Combine(outputDirectory, $"{baseStem}.svg");
+                    await File.WriteAllTextAsync(vectorSvgPath, svgRes.Value, cancellationToken);
+                }
+            }
+
+            if (!emitImage)
+            {
+                results.Add(new ExtractedFigureArtifact(
+                    figure.Id,
+                    figure.Index,
+                    figure.PageNumber,
+                    OutputImagePath: string.Empty,
+                    MetadataJsonPath: null,
+                    Format: "markdown",
+                    Dpi: options.Dpi,
+                    PaddingPx: options.PaddingPx,
+                    PixelWidth: 0,
+                    PixelHeight: 0,
+                    FileSizeBytes: markdownBytes,
+                    IncludedCaption: options.IncludeCaption && figure.CaptionBoundingBox is not null,
+                    RenderEngine: session.RenderEngine,
+                    AppliedMasks: [],
+                    Quality: options.Quality,
+                    FigureNumber: figure.FigureNumber,
+                    Label: figure.Label,
+                    Caption: figure.Caption,
+                    Confidence: figure.Confidence,
+                    Category: figure.Category.ToString().ToLowerInvariant(),
+                    OutputMarkdownPath: markdownPath,
+                    VectorSvgPath: vectorSvgPath));
+
+                int mdDoneCount = results.Count;
+                int mdPct = figures.Count > 0 ? Math.Clamp((int)Math.Round(15 + (mdDoneCount / (double)figures.Count) * 80.0), 15, 95) : 95;
+                onProgress?.Invoke("extract", $"Extracted {mdDoneCount}/{figures.Count} item(s)...", mdDoneCount, figures.Count, mdPct);
+                continue;
+            }
+
             var renderBox = ComputeClampedRenderBox(
                 effectiveBox,
                 figure.CaptionBoundingBox,
@@ -155,6 +232,7 @@ public sealed class PngJpegFigureExtractor(
 
             var appliedInfos = new List<AppliedMaskInfo>(masksToApply.Count);
             int maskSeq = 1;
+            int maskPad = Math.Clamp(options.MaskPaddingPx, 0, 20);
             double cropRightPts = cropLeftPts + cropWidthPts;
             double cropBottomPts = cropTopPts + cropHeightPts;
             foreach (var mask in masksToApply)
@@ -167,12 +245,19 @@ public sealed class PngJpegFigureExtractor(
                     continue;
                 }
 
-                int mx = Math.Clamp((int)Math.Floor((mask.Box.X - cropLeftPts) * pxScaleX) - 2, 0, Math.Max(0, bitmap.Width - 1));
-                int my = Math.Clamp((int)Math.Floor((mask.Box.Y - cropTopPts) * pxScaleY) - 2, 0, Math.Max(0, bitmap.Height - 1));
-                int mr = Math.Clamp((int)Math.Ceiling((mask.Box.Right - cropLeftPts) * pxScaleX) + 2, mx + 1, bitmap.Width);
-                int mb = Math.Clamp((int)Math.Ceiling((mask.Box.Bottom - cropTopPts) * pxScaleY) + 2, my + 1, bitmap.Height);
+                int mx = Math.Clamp((int)Math.Floor((mask.Box.X - cropLeftPts) * pxScaleX) - maskPad, 0, Math.Max(0, bitmap.Width - 1));
+                int my = Math.Clamp((int)Math.Floor((mask.Box.Y - cropTopPts) * pxScaleY) - maskPad, 0, Math.Max(0, bitmap.Height - 1));
+                int mr = Math.Clamp((int)Math.Ceiling((mask.Box.Right - cropLeftPts) * pxScaleX) + maskPad, mx + 1, bitmap.Width);
+                int mb = Math.Clamp((int)Math.Ceiling((mask.Box.Bottom - cropTopPts) * pxScaleY) + maskPad, my + 1, bitmap.Height);
                 int mw = Math.Max(1, mr - mx);
                 int mh = Math.Max(1, mb - my);
+
+                // Opt-in pixel-tight ink snapping (off by default per user config)
+                if (options.TightLabelMasks && mask.Polygon is not { Count: >= 3 })
+                {
+                    (mx, my, mw, mh) = PixelContourExtractor.SnapMaskRectToInk(
+                        bitmap.RgbPixels, bitmap.Width, bitmap.Height, mx, my, mw, mh, marginPx: maskPad);
+                }
 
                 bool applyToImage = options.MaskMode == MaskOutputMode.Apply;
                 List<PdfPoint>? pixelPoly = null;
@@ -226,11 +311,25 @@ public sealed class PngJpegFigureExtractor(
             }
 
             string ext = options.Format == "jpg" ? "jpg" : "png";
-            string baseStem = ResolveUniqueFileStem(figure, usedFileNames);
             string imagePath = Path.Combine(outputDirectory, $"{baseStem}.{ext}");
             string? metaPath = null;
+            string? coordsPath = null;
             byte[] encodedBytes = EncodeBitmap(bitmap, options.Format, options.Dpi, options.Quality);
             await File.WriteAllBytesAsync(imagePath, encodedBytes, cancellationToken);
+
+            if (options.EmitCoords)
+            {
+                coordsPath = Path.Combine(outputDirectory, $"{baseStem}.coords.json");
+                var coordsDoc = BuildCoordinatesDocument(
+                    figure.Id, document.Id, figure.PageNumber,
+                    figure.Category.ToString().ToLowerInvariant(),
+                    Path.GetFileName(imagePath),
+                    bitmap.Width, bitmap.Height, options.Dpi, appliedInfos);
+                await File.WriteAllTextAsync(
+                    coordsPath,
+                    JsonSerializer.Serialize(coordsDoc, ImageCoordinatesJsonContext.Default.ImageCoordinatesDocument),
+                    cancellationToken);
+            }
 
             if (options.IncludeMetadata)
             {
@@ -264,7 +363,10 @@ public sealed class PngJpegFigureExtractor(
                     TimeProvider.System.GetUtcNow(),
                     exactPixelBounds,
                     contourPx,
-                    contourNorm);
+                    contourNorm,
+                    markdownPath,
+                    coordsPath,
+                    vectorSvgPath);
 
                 await File.WriteAllTextAsync(
                     metaPath,
@@ -295,7 +397,27 @@ public sealed class PngJpegFigureExtractor(
                 figure.Category.ToString().ToLowerInvariant(),
                 exactPixelBounds,
                 contourPx,
-                contourNorm));
+                contourNorm,
+                markdownPath,
+                coordsPath,
+                vectorSvgPath));
+
+            // Optional sub-panel splitting (e.g. Fig. 2.1(a), (b))
+            if (options.SplitPanels && subPanelDetector is not null && !isTable)
+            {
+                var panelRes = await subPanelDetector.DetectSubPanelsAsync(
+                    document.StoredPdfPath, figure.PageNumber, effectiveBox, bitmap, cancellationToken);
+                if (panelRes.IsSuccess && panelRes.Value.Count >= 2)
+                {
+                    foreach (var panel in panelRes.Value)
+                    {
+                        var panelArtifact = await ExtractSubPanelAsync(
+                            session, document, figure, page, panel, baseStem, usedFileNames, options, outputDirectory, cancellationToken);
+                        if (panelArtifact is not null)
+                            results.Add(panelArtifact);
+                    }
+                }
+            }
 
             int doneCount = results.Count;
             int pct = figures.Count > 0 ? Math.Clamp((int)Math.Round(15 + (doneCount / (double)figures.Count) * 80.0), 15, 95) : 95;
@@ -320,7 +442,9 @@ public sealed class PngJpegFigureExtractor(
         var entries = new Dictionary<string, FigureManifestEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var art in artifacts)
         {
-            string baseKey = !string.IsNullOrWhiteSpace(art.FigureNumber) ? art.FigureNumber! : art.FigureId;
+            string baseKey = !string.IsNullOrWhiteSpace(art.FigureNumber)
+                ? (!string.IsNullOrWhiteSpace(art.PanelLabel) ? $"{art.FigureNumber}{art.PanelLabel}" : art.FigureNumber!)
+                : (!string.IsNullOrWhiteSpace(art.PanelLabel) ? $"{art.FigureId}_{art.PanelLabel}" : art.FigureId);
             string key = baseKey;
             if (entries.ContainsKey(key))
             {
@@ -330,10 +454,16 @@ public sealed class PngJpegFigureExtractor(
                     key = $"{baseKey}_i{art.Index}_{suffix++}";
             }
 
-            string fullImgPath = Path.GetFullPath(art.OutputImagePath);
-            string relImgPath = MakeRelativeForwardPath(cwd, fullImgPath);
-            string fileName = Path.GetFileName(fullImgPath);
-            var fig = document.FindFigure(art.FigureId);
+            string primaryPath = !string.IsNullOrWhiteSpace(art.OutputImagePath)
+                ? art.OutputImagePath
+                : (art.OutputMarkdownPath ?? string.Empty);
+            string fullImgPath = string.IsNullOrWhiteSpace(primaryPath) ? string.Empty : Path.GetFullPath(primaryPath);
+            string relImgPath = string.IsNullOrWhiteSpace(fullImgPath) ? string.Empty : MakeRelativeForwardPath(cwd, fullImgPath);
+            string fileName = string.IsNullOrWhiteSpace(fullImgPath) ? string.Empty : Path.GetFileName(fullImgPath);
+            string? relMdPath = string.IsNullOrWhiteSpace(art.OutputMarkdownPath) ? null : MakeRelativeForwardPath(cwd, Path.GetFullPath(art.OutputMarkdownPath));
+            string? relCoordsPath = string.IsNullOrWhiteSpace(art.CoordsJsonPath) ? null : MakeRelativeForwardPath(cwd, Path.GetFullPath(art.CoordsJsonPath));
+            string? relSvgPath = string.IsNullOrWhiteSpace(art.VectorSvgPath) ? null : MakeRelativeForwardPath(cwd, Path.GetFullPath(art.VectorSvgPath));
+            var fig = document.FindFigure(art.ParentFigureId ?? art.FigureId);
 
             entries[key] = new FigureManifestEntry(
                 art.FigureId,
@@ -346,7 +476,12 @@ public sealed class PngJpegFigureExtractor(
                 relImgPath,
                 fileName,
                 art.PixelWidth,
-                art.PixelHeight);
+                art.PixelHeight,
+                relMdPath,
+                relCoordsPath,
+                relSvgPath,
+                art.ParentFigureId,
+                art.PanelLabel);
         }
 
         var manifest = new FigureManifestDocument(
@@ -524,12 +659,166 @@ public sealed class PngJpegFigureExtractor(
         return list;
     }
 
+    private async Task<ExtractedFigureArtifact?> ExtractSubPanelAsync(
+        IPdfRenderSession session,
+        PdfDocument document,
+        DocumentFigure parentFigure,
+        PdfPageInfo page,
+        DetectedSubPanel panel,
+        string parentStem,
+        HashSet<string> usedFileNames,
+        ExtractionOptions options,
+        string outputDirectory,
+        CancellationToken cancellationToken)
+    {
+        var panelBox = panel.BoundingBoxPts.ClampToPage(page.WidthPts, page.HeightPts);
+        var renderRes = await session.RenderRegionAsync(
+            parentFigure.PageNumber, page, panelBox, options.Dpi, paddingPx: Math.Min(4, options.PaddingPx), cancellationToken);
+        if (!renderRes.IsSuccess)
+            return null;
+
+        var bmp = renderRes.Value;
+        var (cropLeftPts, cropTopPts, cropWidthPts, cropHeightPts) =
+            RgbCanvasPrimitives.ComputeCroppedBoundsPts(panelBox, page, options.Dpi, Math.Min(4, options.PaddingPx));
+
+        if (options.TightBounds && bmp.Width > 4 && bmp.Height > 4)
+        {
+            var (tx, ty, tw, th) = PixelContourExtractor.ComputeTightPixelBounds(bmp.RgbPixels, bmp.Width, bmp.Height);
+            int pad = Math.Clamp(Math.Min(4, options.PaddingPx), 0, 100);
+            int cx0 = Math.Max(0, tx - pad);
+            int cy0 = Math.Max(0, ty - pad);
+            int cx1 = Math.Min(bmp.Width, tx + tw + pad);
+            int cy1 = Math.Min(bmp.Height, ty + th + pad);
+            int cw = Math.Max(1, cx1 - cx0);
+            int ch = Math.Max(1, cy1 - cy0);
+            if (cw < bmp.Width || ch < bmp.Height)
+            {
+                double ptPerPxX = cropWidthPts / Math.Max(1, bmp.Width);
+                double ptPerPxY = cropHeightPts / Math.Max(1, bmp.Height);
+                cropLeftPts += cx0 * ptPerPxX;
+                cropTopPts += cy0 * ptPerPxY;
+                cropWidthPts = cw * ptPerPxX;
+                cropHeightPts = ch * ptPerPxY;
+                bmp = new RenderedRgbBitmap(cw, ch, bmp.Dpi, PixelContourExtractor.CropRgb(bmp.RgbPixels, bmp.Width, bmp.Height, cx0, cy0, cw, ch), bmp.RenderEngine);
+            }
+        }
+
+        string panelStem = $"{parentStem}_{panel.PanelLabel}";
+        int suffix = 2;
+        while (!usedFileNames.Add(panelStem))
+            panelStem = $"{parentStem}_{panel.PanelLabel}_{suffix++}";
+
+        string ext = options.Format == "jpg" ? "jpg" : "png";
+        string imagePath = Path.Combine(outputDirectory, $"{panelStem}.{ext}");
+        byte[] encodedBytes = EncodeBitmap(bmp, options.Format, options.Dpi, options.Quality);
+        await File.WriteAllBytesAsync(imagePath, encodedBytes, cancellationToken);
+
+        string? svgPath = null;
+        if (options.PreserveVectors && vectorExporter is not null)
+        {
+            var svgRes = await vectorExporter.TryExportRegionSvgAsync(document.StoredPdfPath, parentFigure.PageNumber, panelBox, cancellationToken);
+            if (svgRes.IsSuccess && !string.IsNullOrWhiteSpace(svgRes.Value))
+            {
+                svgPath = Path.Combine(outputDirectory, $"{panelStem}.svg");
+                await File.WriteAllTextAsync(svgPath, svgRes.Value, cancellationToken);
+            }
+        }
+
+        string panelFigId = $"{parentFigure.Id}_{panel.PanelLabel}";
+        string? panelNum = !string.IsNullOrWhiteSpace(parentFigure.FigureNumber)
+            ? $"{parentFigure.FigureNumber}{panel.PanelLabel}"
+            : null;
+
+        return new ExtractedFigureArtifact(
+            panelFigId,
+            parentFigure.Index,
+            parentFigure.PageNumber,
+            imagePath,
+            MetadataJsonPath: null,
+            options.Format,
+            options.Dpi,
+            Math.Min(4, options.PaddingPx),
+            bmp.Width,
+            bmp.Height,
+            encodedBytes.LongLength,
+            IncludedCaption: false,
+            bmp.RenderEngine,
+            AppliedMasks: [],
+            Quality: options.Quality,
+            FigureNumber: panelNum,
+            Label: $"{parentFigure.Label} ({panel.PanelLabel})",
+            Caption: parentFigure.Caption,
+            Confidence: panel.Confidence,
+            Category: parentFigure.Category.ToString().ToLowerInvariant(),
+            VectorSvgPath: svgPath,
+            ParentFigureId: parentFigure.Id,
+            PanelLabel: panel.PanelLabel);
+    }
+
+    private static ImageCoordinatesDocument BuildCoordinatesDocument(
+        string figureId,
+        string documentId,
+        int pageNumber,
+        string category,
+        string imageFile,
+        int imageWidthPx,
+        int imageHeightPx,
+        int dpi,
+        IReadOnlyList<AppliedMaskInfo> masks)
+    {
+        var elements = new List<ImageElementCoordinate>(masks.Count);
+        foreach (var m in masks)
+        {
+            var polyPx = m.PixelPolygon is { Count: >= 3 }
+                ? m.PixelPolygon.Select(p => new[] { p.X, p.Y }).ToArray()
+                : null;
+            var polyNorm = m.NormalizedPolygon is { Count: >= 3 }
+                ? m.NormalizedPolygon.Select(p => new[] { p.X, p.Y }).ToArray()
+                : null;
+
+            elements.Add(new ImageElementCoordinate(
+                Id: $"el_{m.Index}",
+                Kind: "label",
+                Text: m.Text,
+                Source: m.Source,
+                AppliedToImage: m.AppliedToImage,
+                Style: m.Style,
+                BboxPts: [m.BoundingBoxPts.X, m.BoundingBoxPts.Y, m.BoundingBoxPts.Width, m.BoundingBoxPts.Height],
+                BboxPx: [m.PixelX, m.PixelY, m.PixelWidth, m.PixelHeight],
+                BboxNorm: [m.NormX, m.NormY, m.NormWidth, m.NormHeight],
+                PolygonPx: polyPx,
+                PolygonNorm: polyNorm));
+        }
+
+        return new ImageCoordinatesDocument(
+            SchemaVersion: "1.0",
+            FigureId: figureId,
+            DocumentId: documentId,
+            PageNumber: pageNumber,
+            Category: category,
+            ImageFile: imageFile,
+            ImageWidthPx: imageWidthPx,
+            ImageHeightPx: imageHeightPx,
+            Dpi: dpi,
+            Elements: elements);
+    }
+
     private static string ResolveUniqueFileStem(DocumentFigure figure, HashSet<string> usedFileNames)
     {
+        string prefix = figure.Category switch
+        {
+            FigureCategory.Table => "tbl",
+            FigureCategory.Formula => "eq",
+            FigureCategory.Box => "box",
+            FigureCategory.Algorithm => "algo",
+            FigureCategory.Region => "reg",
+            _ => "fig"
+        };
+
         string safeNum = FigureNumberNormalizer.SanitizeForFileName(figure.FigureNumber);
         string baseStem = !string.IsNullOrWhiteSpace(safeNum)
-            ? $"fig_{safeNum}"
-            : $"fig_p{figure.PageNumber}_i{figure.Index}";
+            ? $"{prefix}_{safeNum}"
+            : $"{prefix}_p{figure.PageNumber}_i{figure.Index}";
 
         string candidate = baseStem;
         if (!usedFileNames.Add(candidate))

@@ -172,12 +172,12 @@ internal static class PdfContentStreamParser
             return MapPdfPointToTopLeft(tx, ty);
         }
 
-        void FlushPath()
+        void FlushPath(bool isFilled)
         {
             if (pendingRects.Count > 0)
             {
                 foreach (var rect in pendingRects)
-                    vectors.Add(new ParsedVectorShape(IsRectangle: true, rect, SegmentCount: 0));
+                    vectors.Add(new ParsedVectorShape(IsRectangle: true, rect, SegmentCount: 0, Segments: null, IsFilled: isFilled));
                 pendingRects.Clear();
             }
 
@@ -202,7 +202,12 @@ internal static class PdfContentStreamParser
                         Math.Round(Math.Max(0.5, maxX - minX), 2),
                         Math.Round(Math.Max(0.5, maxY - minY), 2));
 
-                    vectors.Add(new ParsedVectorShape(IsRectangle: false, bounds, currentSegments.Count));
+                    var preservedSegs = currentSegments.Count <= 512
+                        ? currentSegments.Select(s => new ParsedVectorSegment(
+                            Math.Round(s.X1, 2), Math.Round(s.Y1, 2), Math.Round(s.X2, 2), Math.Round(s.Y2, 2))).ToArray()
+                        : null;
+
+                    vectors.Add(new ParsedVectorShape(IsRectangle: false, bounds, currentSegments.Count, preservedSegs, IsFilled: isFilled));
                 }
 
                 currentSegments.Clear();
@@ -303,8 +308,11 @@ internal static class PdfContentStreamParser
                             curY = startY;
                         }
                         break;
-                    case "S" or "s" or "f" or "F" or "f*" or "B" or "b" or "B*" or "b*":
-                        FlushPath();
+                    case "S" or "s":
+                        FlushPath(isFilled: false);
+                        break;
+                    case "f" or "F" or "f*" or "B" or "b" or "B*" or "b*":
+                        FlushPath(isFilled: true);
                         break;
                     case "n":
                         pendingRects.Clear();

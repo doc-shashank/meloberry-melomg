@@ -157,8 +157,7 @@ internal static class VisualBoxRefiner
                 if (count >= 10 && bw >= 65 && bh >= 45 && !(bw > pageW * 0.94 && bh > pageH * 0.94))
                 {
                     var candidate = new BoundingBox(Math.Round(bx, 2), Math.Round(by, 2), Math.Round(bw, 2), Math.Round(bh, 2));
-                    if (!IsUniformShadedProseBox(candidate, bitmap, textSpans, pageW, pageH))
-                        regions.Add(candidate);
+                    regions.Add(candidate);
                 }
             }
         }

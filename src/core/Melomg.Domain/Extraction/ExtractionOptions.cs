@@ -7,6 +7,10 @@ namespace Melomg.Domain.Extraction;
 
 public enum MaskOutputMode { Apply, MetadataOnly }
 
+public enum TableOutputFormat { Image, Markdown, Both }
+
+public enum BundleAssetLayout { Assigned, Bulk }
+
 public sealed record ExtractionOptions(
     string Format,
     int Dpi,
@@ -22,11 +26,18 @@ public sealed record ExtractionOptions(
     bool EmitManifest = false,
     MaskOutputMode MaskMode = MaskOutputMode.Apply,
     bool TightBounds = false,
-    bool ExtractContour = false)
+    bool ExtractContour = false,
+    TableOutputFormat TableFormat = TableOutputFormat.Image,
+    bool EmitCoords = false,
+    bool TightLabelMasks = false,
+    int MaskPaddingPx = ExtractionOptions.DefaultMaskPaddingPx,
+    bool SplitPanels = false,
+    bool PreserveVectors = false)
 {
     public const int DefaultDpi = 150;
     public const int DefaultPaddingPx = 8;
     public const int DefaultQuality = 90;
+    public const int DefaultMaskPaddingPx = 1;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
 
     public static Result<ExtractionOptions> Create(
@@ -44,7 +55,13 @@ public sealed record ExtractionOptions(
         bool emitManifest = false,
         bool detectLabelsOnly = false,
         bool tightBounds = false,
-        bool extractContour = false)
+        bool extractContour = false,
+        string? tableFormat = null,
+        bool emitCoords = false,
+        bool tightLabelMasks = false,
+        int? maskPaddingPx = null,
+        bool splitPanels = false,
+        bool preserveVectors = false)
     {
         var baseRes = ValidateFormatQualityAndDpi(format, dpi, quality);
         if (!baseRes.IsSuccess) return baseRes.Error!;
@@ -52,6 +69,14 @@ public sealed record ExtractionOptions(
 
         if (paddingPx < 0 || paddingPx > 100)
             return FigureErrors.InvalidPadding(paddingPx);
+
+        int resolvedMaskPadding = maskPaddingPx ?? (tightLabelMasks ? 0 : DefaultMaskPaddingPx);
+        if (resolvedMaskPadding < 0 || resolvedMaskPadding > 20)
+            return FigureErrors.InvalidMaskPadding(resolvedMaskPadding);
+
+        var resolvedTableFormat = TableOutputFormat.Image;
+        if (!string.IsNullOrWhiteSpace(tableFormat) && !TryParseTableFormat(tableFormat, out resolvedTableFormat))
+            return FigureErrors.InvalidTableFormat(tableFormat);
 
         var parsedStyle = ObfuscationStyle.Solid;
         if (!string.IsNullOrWhiteSpace(obfuscateStyle) && !FigureLabelMask.TryParseStyle(obfuscateStyle, out parsedStyle))
@@ -61,12 +86,62 @@ public sealed record ExtractionOptions(
         if (!string.IsNullOrWhiteSpace(obfuscateColorHex) && !FigureLabelMask.TryNormalizeColorHex(obfuscateColorHex, out resolvedColor))
             return FigureErrors.InvalidColorHex(obfuscateColorHex);
 
-        var maskMode = detectLabelsOnly ? MaskOutputMode.MetadataOnly : MaskOutputMode.Apply;
+        bool explicitApplyMasking = obfuscateAllLabels || !string.IsNullOrWhiteSpace(obfuscateLabelPatterns);
+        var maskMode = (detectLabelsOnly || (emitCoords && !explicitApplyMasking))
+            ? MaskOutputMode.MetadataOnly
+            : MaskOutputMode.Apply;
+
         return new ExtractionOptions(
-            normalizedFormat, effectiveDpi, paddingPx, includeCaption, obfuscateAllLabels || detectLabelsOnly,
+            normalizedFormat, effectiveDpi, paddingPx, includeCaption, obfuscateAllLabels || detectLabelsOnly || emitCoords,
             ParsePatterns(obfuscateLabelPatterns), ignoreSavedMasks, parsedStyle, resolvedColor, resolvedQuality,
-            includeMetadata, emitManifest, maskMode, tightBounds, extractContour);
+            includeMetadata, emitManifest, maskMode, tightBounds, extractContour,
+            resolvedTableFormat, emitCoords, tightLabelMasks, resolvedMaskPadding, splitPanels, preserveVectors);
     }
+
+    public static bool TryParseTableFormat(string? raw, out TableOutputFormat tableFormat)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            tableFormat = TableOutputFormat.Image;
+            return false;
+        }
+
+        (bool ok, tableFormat) = raw.Trim().ToLowerInvariant() switch
+        {
+            "image" => (true, TableOutputFormat.Image),
+            "markdown" => (true, TableOutputFormat.Markdown),
+            "both" => (true, TableOutputFormat.Both),
+            _ => (false, TableOutputFormat.Image)
+        };
+        return ok;
+    }
+
+    public static string FormatTableFormat(TableOutputFormat format) => format switch
+    {
+        TableOutputFormat.Markdown => "markdown",
+        TableOutputFormat.Both => "both",
+        _ => "image"
+    };
+
+    public static bool TryParseAssetLayout(string? raw, out BundleAssetLayout layout)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            layout = BundleAssetLayout.Assigned;
+            return false;
+        }
+
+        (bool ok, layout) = raw.Trim().ToLowerInvariant() switch
+        {
+            "assigned" => (true, BundleAssetLayout.Assigned),
+            "bulk" => (true, BundleAssetLayout.Bulk),
+            _ => (false, BundleAssetLayout.Assigned)
+        };
+        return ok;
+    }
+
+    public static string FormatAssetLayout(BundleAssetLayout layout) =>
+        layout == BundleAssetLayout.Bulk ? "bulk" : "assigned";
 
     internal static Result<(string Format, int Dpi, int Quality)> ValidateFormatQualityAndDpi(string? format, int? dpi, string? quality)
     {

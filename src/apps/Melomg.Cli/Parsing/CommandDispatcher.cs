@@ -12,7 +12,9 @@ public sealed class CommandDispatcher(
         "--out", "--app-data", "--model", "--provider", "--confidence", "--iou",
         "--title", "--view", "--page", "--pages", "--category", "--min-conf",
         "--format", "--dpi", "--quality", "--padding",
-        "--mask-match", "--mask-style", "--mask-color",
+        "--mask-match", "--mask-style", "--mask-color", "--mask-padding",
+        "--table-format", "--heading", "--level",
+        "--split", "--split-level", "--folder-threshold", "--asset-layout",
         "--set", "--move", "--caption", "--label", "--num", "--index",
         "--match", "--style", "--color", "--polygon", "--role", "--port"
     };
@@ -20,7 +22,9 @@ public sealed class CommandDispatcher(
     internal static readonly HashSet<string> BooleanFlagOptions = new(StringComparer.OrdinalIgnoreCase)
     {
         "project", "refresh", "retain-db", "offline",
-        "include-caption", "include-captions", "include-headers", "no-dehyphenate", "mask-all", "no-masks", "detect-labels", "tight-bounds", "contour", "meta", "keep-overlay", "manifest",
+        "include-caption", "include-captions", "include-headers", "no-dehyphenate", "no-tables", "no-images",
+        "mask-all", "no-masks", "detect-labels", "coords", "tight-label-masks",
+        "tight-bounds", "contour", "split-panels", "preserve-vectors", "meta", "keep-overlay", "manifest",
         "overlay", "skip-model", "keep-model", "force", "no-wait", "open",
         "quiet", "verbose"
     };
